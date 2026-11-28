@@ -88,12 +88,15 @@ def evaluate_confrontation(
         questions["quote_relevant"] = {
             "type": "choice",
             "instructions": (
-                "Does the pinned testimony quote state, defend, or express the suspect's "
-                f"whereabouts, physical claim, or guilty-knowledge slip ('{target_lie.claim}'), rather than being "
-                "unrelated small talk or solely about someone else?"
+                "Does the pinned testimony quote state, defend, paraphrase, or imply the suspect's "
+                f"alibi, whereabouts, physical claim, or guilty-knowledge slip ('{target_lie.claim}'), "
+                "rather than being completely unrelated small talk or solely about another person?"
             ),
             "criteria": {
-                "yes": "The pinned quote states, defends, or expresses the claim, physical detail, or unreleased crime detail.",
+                "yes": (
+                    "The pinned quote states, defends, paraphrases, or implies the suspect's alibi, "
+                    "physical claim, or unreleased crime detail contradicted by the clue."
+                ),
                 "no": "The pinned quote is completely unrelated small talk or solely about another person.",
             },
         }

@@ -1,6 +1,7 @@
-import { CloudRain, FolderOpen, Lock, Volume2, VolumeX } from "lucide-react";
+import { CloudRain, FolderOpen, Lock, Music, Volume2, VolumeX } from "lucide-react";
 import type { DeductionStatus, PublicCaseView } from "../types/api";
 import { getArchetypeFallbackSrc } from "../lib/portraits";
+import { WirePaperclip } from "./NoirPaperHardware";
 
 const ROTATIONS = ["-rotate-2", "rotate-1", "-rotate-1"];
 
@@ -10,10 +11,15 @@ interface CornerPolaroidRackProps {
   portraitMap: Record<string, string>;
   deductions: Record<string, DeductionStatus>;
   freshEvidenceCount: number;
+  folderMinimised: boolean;
+  musicOn: boolean;
   ambienceOn: boolean;
   sfxMuted: boolean;
+  tutorialHighlightSuspectId?: string | null;
+  tutorialHighlightWarrantBtn?: boolean;
   onSelectSuspect: (suspectId: string) => void;
   onCycleDeduction: (suspectId: string) => void;
+  onToggleMusic: () => void;
   onToggleAmbience: () => void;
   onToggleSfx: () => void;
   onOpenFolder: () => void;
@@ -28,10 +34,15 @@ export function CornerPolaroidRack({
   portraitMap,
   deductions,
   freshEvidenceCount,
+  folderMinimised,
+  musicOn,
   ambienceOn,
   sfxMuted,
+  tutorialHighlightSuspectId = null,
+  tutorialHighlightWarrantBtn = false,
   onSelectSuspect,
   onCycleDeduction,
+  onToggleMusic,
   onToggleAmbience,
   onToggleSfx,
   onOpenFolder,
@@ -48,6 +59,7 @@ export function CornerPolaroidRack({
       >
         {caseData.suspects.map((suspect, idx) => {
           const active = suspect.id === activeSuspectId;
+          const isTutorialTarget = tutorialHighlightSuspectId === suspect.id;
           const status = deductions[suspect.id] || "";
           const thumbSrc =
             portraitMap[suspect.id] || getArchetypeFallbackSrc(suspect, idx);
@@ -59,19 +71,22 @@ export function CornerPolaroidRack({
                 className={`polaroid-card group relative w-[74px] p-1 pb-1.5 transition duration-200 ${
                   ROTATIONS[idx % ROTATIONS.length]
                 } ${
-                  active
-                    ? "scale-105 ring-2 ring-gold-bright shadow-[0_14px_30px_rgba(0,0,0,0.9)]"
-                    : "opacity-78 hover:opacity-100 hover:scale-[1.03]"
+                  isTutorialTarget
+                    ? "scale-110 ring-3 ring-emerald-400 shadow-[0_0_26px_rgba(16,185,129,0.85)]"
+                    : active
+                      ? "scale-105 ring-2 ring-gold-bright shadow-[0_14px_30px_rgba(0,0,0,0.9)]"
+                      : "opacity-78 hover:opacity-100 hover:scale-[1.03]"
                 }`}
               >
-                {/* Silver paperclip notch */}
-                <span
-                  aria-hidden="true"
-                  className="mx-auto mb-0.5 block h-1.5 w-4 rounded-b-sm bg-zinc-400/80 shadow-inner"
+                {/* Metallic wire paperclip straddling Polaroid top corner */}
+                <WirePaperclip
+                  size="sm"
+                  className="pointer-events-none absolute -top-2.5 right-2 z-20 rotate-2"
                 />
 
                 <button
                   type="button"
+                  id={`suspect-tab-${suspect.id}`}
                   onClick={() => onSelectSuspect(suspect.id)}
                   title={`${suspect.name} — ${suspect.role} (Click to interrogate)`}
                   className="block w-full text-left cursor-pointer"
@@ -160,6 +175,20 @@ export function CornerPolaroidRack({
       <div className="pointer-events-auto relative z-30 flex flex-wrap items-center justify-end gap-3.5 px-4 pt-2 font-mono text-xs font-bold tracking-[0.14em] uppercase sm:fixed sm:top-5 sm:right-6 sm:px-0 sm:pt-0">
         <button
           type="button"
+          id="toggle-music-btn"
+          onClick={onToggleMusic}
+          title="Toggle Noir Jazz Soundtrack [J]"
+          className={`inline-flex items-center gap-1 transition cursor-pointer drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] ${
+            musicOn
+              ? "text-gold-bright hover:text-white"
+              : "text-parchment/45 line-through hover:text-parchment"
+          }`}
+        >
+          <Music className="h-3.5 w-3.5" />
+          Score
+        </button>
+        <button
+          type="button"
           id="toggle-rain-btn"
           onClick={onToggleAmbience}
           title="Toggle Noir Rain Ambience [R]"
@@ -208,9 +237,16 @@ export function CornerPolaroidRack({
           type="button"
           id="open-warrant-btn"
           onClick={onOpenWarrant}
-          className="text-red-300 transition hover:text-white cursor-pointer drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]"
+          className={`transition cursor-pointer drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] ${
+            tutorialHighlightWarrantBtn
+              ? "rounded-[3px] border border-emerald-400 bg-emerald-950/90 px-2.5 py-1 text-emerald-200 ring-2 ring-emerald-400 animate-pulse"
+              : "text-red-300 hover:text-white"
+          }`}
         >
-          <span className="text-oxblood-border">[W]</span> Warrant
+          <span className="text-oxblood-border">
+            {tutorialHighlightWarrantBtn ? "★ [W]" : "[W]"}
+          </span>{" "}
+          Warrant
         </button>
         <span className="text-white/25" aria-hidden="true">
           •
@@ -225,24 +261,36 @@ export function CornerPolaroidRack({
         </button>
       </div>
 
-      {/* BOTTOM-RIGHT: Peeking Manila Case Folder Tab */}
-      <button
-        type="button"
-        id="open-folder-btn"
-        onClick={onOpenFolder}
-        className="manila-folder-cover pointer-events-auto fixed right-4 bottom-0 z-30 hidden translate-y-1 items-center gap-2.5 rounded-t-[3px] px-4 py-2.5 transition duration-200 hover:translate-y-0 md:flex cursor-pointer sm:right-7"
-      >
-        <FolderOpen className="h-4 w-4 text-oxblood" />
-        <span className="font-mono text-xs font-bold tracking-[0.12em] uppercase">
-          [E] Case Folder • {caseData.evidence.length}/{caseData.total_evidence_count}
-        </span>
-        {freshEvidenceCount > 0 && (
+      {/* BOTTOM-RIGHT: Peeking Scuffed-Leather Case Folder Corner (shown when minimised) */}
+      {folderMinimised && (
+        <button
+          type="button"
+          id="open-folder-btn"
+          onClick={onOpenFolder}
+          className="leather-clipboard-frame pointer-events-auto fixed right-4 bottom-0 z-30 hidden translate-y-1 flex-col items-stretch rounded-t-[6px] px-4 pb-2.5 pt-2 text-parchment transition duration-200 hover:translate-y-0 md:flex cursor-pointer sm:right-7"
+        >
+          {/* Peeking aged paper edge + mini brass clip bar */}
           <span
-            className="h-2.5 w-2.5 rounded-full bg-oxblood ring-2 ring-white/60 animate-pulse"
-            title="New forensic exhibit unsealed"
-          />
-        )}
-      </button>
+            aria-hidden="true"
+            className="pointer-events-none -mt-3 mb-1.5 flex items-center justify-between rounded-t-[2px] border border-[#ae946c] bg-[#e2d0ad] px-2 py-0.5 text-[9px] font-mono font-bold tracking-widest text-ink uppercase shadow-sm"
+          >
+            <span>DOSSIER #{caseData.case_id.slice(0, 6).toUpperCase()}</span>
+            <span className="h-1.5 w-5 rounded-full bg-gradient-to-r from-[#f3da90] via-[#b6842d] to-[#593d10]" />
+          </span>
+          <span className="flex items-center gap-2.5">
+            <FolderOpen className="h-4 w-4 text-gold-bright" />
+            <span className="font-mono text-xs font-bold tracking-[0.12em] text-parchment uppercase">
+              [E] Case File • {caseData.evidence.length}/{caseData.total_evidence_count}
+            </span>
+            {freshEvidenceCount > 0 && (
+              <span
+                className="h-2.5 w-2.5 rounded-full bg-oxblood-border ring-2 ring-gold-bright/70 animate-pulse"
+                title="New forensic exhibit unsealed"
+              />
+            )}
+          </span>
+        </button>
+      )}
     </>
   );
 }

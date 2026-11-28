@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 import threading
@@ -130,7 +131,8 @@ def get_or_generate_portrait(
 ) -> tuple[str, bytes]:
     """Return cached or freshly generated (mime_type, image_bytes) for a suspect portrait."""
     normalized_mood = "shaken" if mood == "shaken" else "composed"
-    cache_key = f"{_sanitize_slug(case_id)}__{_sanitize_slug(suspect_id)}__{normalized_mood}"
+    effective_case_id = "tutorial_darkroom" if case_id.startswith("tutorial") else case_id
+    cache_key = f"{_sanitize_slug(effective_case_id)}__{_sanitize_slug(suspect_id)}__{normalized_mood}"
 
     with _cache_guard:
         cached = _memory_cache.get(cache_key)
@@ -328,3 +330,134 @@ def generate_and_cache_idle_video(
             return payload
         except Exception:
             return None
+
+
+def build_evidence_photo_prompt(
+    title: str,
+    description: str,
+    found_at: str,
+    category: str,
+    setting: str,
+) -> str:
+    """Construct a zero-spoiler crime-scene evidence photograph prompt."""
+    return (
+        f"Gritty 35mm neo-noir forensic crime-scene close-up photograph of physical evidence "
+        f"'{title}' ({category}): {description}. Photographed at {found_at} ({setting}). "
+        "Warm directional flashlight and tungsten shadows, shallow depth of field, aged 35mm film grain, "
+        "tactile worn surfaces, strictly NO people's faces and NO text or labels."
+    )
+
+
+def build_observation_photo_prompt(
+    cue: str,
+    role: str,
+    avatar_archetype: str,
+    setting: str,
+) -> str:
+    """Construct a zero-spoiler macro observation close-up focusing on hands/wardrobe/prop cues."""
+    clean_cue = cue.strip()[:160]
+    return (
+        f"Extreme close-up macro 35mm neo-noir detective observation photograph focusing tightly on "
+        f"hands, sleeve cuff, lapel button, or tabletop prop: '{clean_cue}' "
+        f"({role}, {avatar_archetype} wardrobe, {setting}). "
+        "Warm overhead tungsten spotlight, shallow depth of field, dark concrete background, "
+        "strictly NO recognizable face and NO text."
+    )
+
+
+def _generate_and_cache_image_key(cache_key: str, contents: list[object]) -> tuple[str, bytes]:
+    """Generate and persist an image payload once per cache key."""
+    with _cache_guard:
+        cached = _memory_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+    lock = _get_key_lock(cache_key)
+    with lock:
+        with _cache_guard:
+            cached = _memory_cache.get(cache_key)
+            if cached is not None:
+                return cached
+
+        cache_dir = _PORTRAIT_CACHE_DIR
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        disk_jpg = cache_dir / f"{cache_key}.jpg"
+        disk_png = cache_dir / f"{cache_key}.png"
+
+        if disk_jpg.is_file():
+            payload = ("image/jpeg", disk_jpg.read_bytes())
+            with _cache_guard:
+                _memory_cache[cache_key] = payload
+            return payload
+        if disk_png.is_file():
+            payload = ("image/png", disk_png.read_bytes())
+            with _cache_guard:
+                _memory_cache[cache_key] = payload
+            return payload
+
+        client = get_client()
+        response = client.models.generate_content(
+            model=get_image_model(),
+            contents=contents,
+            config=types.GenerateContentConfig(
+                image_config=types.ImageConfig(aspect_ratio="16:9", image_size="1K")
+            ),
+        )
+
+        for part in getattr(response, "parts", None) or []:
+            inline_data = getattr(part, "inline_data", None)
+            if inline_data and getattr(inline_data, "data", None):
+                mime = getattr(inline_data, "mime_type", None) or "image/jpeg"
+                raw = bytes(inline_data.data)
+                target_file = disk_png if "png" in mime.lower() else disk_jpg
+                _atomic_write_bytes(target_file, raw)
+                payload = (mime, raw)
+                with _cache_guard:
+                    _memory_cache[cache_key] = payload
+                return payload
+
+        raise RuntimeError("Gemini image response contained no image payload.")
+
+
+def get_or_generate_evidence_photo(
+    case_id: str,
+    evidence_id: str,
+    title: str,
+    description: str,
+    found_at: str,
+    category: str,
+    setting: str,
+) -> tuple[str, bytes]:
+    """Return cached or freshly generated (mime_type, image_bytes) for an unlocked exhibit."""
+    effective_case_id = "tutorial_darkroom" if case_id.startswith("tutorial") else case_id
+    cache_key = f"ev__{_sanitize_slug(effective_case_id)}__{_sanitize_slug(evidence_id)}"
+    prompt = build_evidence_photo_prompt(
+        title=title,
+        description=description,
+        found_at=found_at,
+        category=category,
+        setting=setting,
+    )
+    return _generate_and_cache_image_key(cache_key, [prompt])
+
+
+def get_or_generate_observation_photo(
+    case_id: str,
+    suspect_id: str,
+    cue: str,
+    role: str,
+    avatar_archetype: str,
+    setting: str,
+) -> tuple[str, bytes]:
+    """Return cached or freshly generated macro close-up photo for an observed suspect cue."""
+    effective_case_id = "tutorial_darkroom" if case_id.startswith("tutorial") else case_id
+    norm_cue = cue.lower().strip()
+    cue_hash = hashlib.sha256(norm_cue.encode("utf-8")).hexdigest()[:10]
+    cache_key = f"obs__{_sanitize_slug(effective_case_id)}__{_sanitize_slug(suspect_id)}__{cue_hash}"
+    prompt = build_observation_photo_prompt(
+        cue=cue,
+        role=role,
+        avatar_archetype=avatar_archetype,
+        setting=setting,
+    )
+    return _generate_and_cache_image_key(cache_key, [prompt])

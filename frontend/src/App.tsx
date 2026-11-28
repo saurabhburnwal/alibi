@@ -8,14 +8,19 @@ import { CornerPolaroidRack } from "./components/CornerPolaroidRack";
 import { InterrogationSceneStage } from "./components/InterrogationSceneStage";
 import { InvestigationBoardModal } from "./components/InvestigationBoardModal";
 import { LandingDesk } from "./components/LandingDesk";
-import { ManilaCaseFolder } from "./components/ManilaCaseFolder";
+import { ManilaCaseFolder, type FolderMode } from "./components/ManilaCaseFolder";
 import { PauseMenuOverlay } from "./components/PauseMenuOverlay";
 import { SceneWalkthrough } from "./components/SceneWalkthrough";
 import { SignedReportView } from "./components/SignedReportView";
+import {
+  TutorialCoachBanner,
+  computeTutorialGuide,
+} from "./components/TutorialCoachBanner";
 import { UnlockToastStack } from "./components/UnlockToastStack";
 import { WarrantModal } from "./components/WarrantModal";
 import {
   createCase,
+  createTutorialCase,
   getCaseSession,
   getSuspectProbes,
   listRecentCases,
@@ -24,7 +29,7 @@ import {
   submitAccusation,
 } from "./lib/api";
 import { playSuspectVoice, sfx, stopSuspectVoice } from "./lib/audio";
-import { getDistinctArchetypePortraitMap } from "./lib/portraits";
+import { useCasePortraitMap } from "./lib/useSuspectPortrait";
 import type {
   AccuseRequest,
   AccuseResponse,
@@ -70,7 +75,10 @@ export function App() {
   const [busy, setBusy] = useState(false);
 
   const [mobileTab, setMobileTab] = useState<MobileTab>("room");
-  const [folderOpen, setFolderOpen] = useState(false);
+  const [folderMode, setFolderMode] = useState<FolderMode>("minimised");
+  const [folderSideTab, setFolderSideTab] = useState<
+    "exhibits" | "transcript" | "conflicts"
+  >("exhibits");
   const [boardOpen, setBoardOpen] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [warrantOpen, setWarrantOpen] = useState(false);
@@ -83,6 +91,7 @@ export function App() {
 
   const [sfxMuted, setSfxMuted] = useState(sfx.muted);
   const [ambienceOn, setAmbienceOn] = useState(sfx.ambienceOn);
+  const [musicOn, setMusicOn] = useState(sfx.musicOn);
   const [voiceEnabled, setVoiceEnabled] = useState(
     localStorage.getItem("alibi_voice_enabled") === "1"
   );
@@ -150,7 +159,7 @@ export function App() {
         setSelectedEvidenceId(null);
         setFreshEvidenceIds([]);
         setLastVerdict(null);
-        setFolderOpen(false);
+        setFolderMode("minimised");
         setBoardOpen(false);
         setPauseOpen(false);
         setReport(null);
@@ -221,28 +230,38 @@ export function App() {
           setWarrantOpen(false);
         } else if (boardOpen) {
           setBoardOpen(false);
-        } else if (folderOpen) {
-          setFolderOpen(false);
+        } else if (folderMode !== "minimised") {
+          setFolderMode("minimised");
         } else {
           setPauseOpen((v) => !v);
         }
-      } else if (key === "e" || key === "t") {
+      } else if (key === "e") {
         e.preventDefault();
         setBoardOpen(false);
         setPauseOpen(false);
-        setFolderOpen((v) => !v);
+        setFolderSideTab("exhibits");
+        setFolderMode((m) => (m === "minimised" ? "side" : "minimised"));
+      } else if (key === "t") {
+        e.preventDefault();
+        setBoardOpen(false);
+        setPauseOpen(false);
+        setFolderSideTab("transcript");
+        setFolderMode((m) => (m === "minimised" ? "side" : "minimised"));
       } else if (key === "b") {
         e.preventDefault();
-        setFolderOpen(false);
+        setFolderMode("minimised");
         setPauseOpen(false);
         setBoardOpen((v) => !v);
       } else if (key === "w") {
         e.preventDefault();
-        setFolderOpen(false);
+        setFolderMode("minimised");
         setBoardOpen(false);
         setPauseOpen(false);
         setWarrantError(null);
         setWarrantOpen(true);
+      } else if (key === "j") {
+        e.preventDefault();
+        setMusicOn(sfx.toggleMusic());
       } else if (key === "r") {
         e.preventDefault();
         setAmbienceOn(sfx.toggleAmbience());
@@ -253,7 +272,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, warrantOpen, boardOpen, folderOpen]);
+  }, [view, warrantOpen, boardOpen, folderMode]);
 
   const handleCreateCase = async (detectiveName: string, theme: string) => {
     setLandingError(null);
@@ -284,7 +303,7 @@ export function App() {
       setTellsBySuspect({});
       setFreshEvidenceIds([]);
       setLastVerdict(null);
-      setFolderOpen(false);
+      setFolderMode("minimised");
       setBoardOpen(false);
       setPauseOpen(false);
       setReport(null);
@@ -303,10 +322,67 @@ export function App() {
     }
   };
 
+  const handleStartTutorial = async (detectiveName = "") => {
+    setLandingError(null);
+    stopSuspectVoice();
+    try {
+      const created = await createTutorialCase({
+        detective_name: detectiveName || null,
+      });
+      const emptyTranscripts: Record<string, TranscriptTurnView[]> = {};
+      created.suspects.forEach((s) => {
+        emptyTranscripts[s.id] = [];
+      });
+      const firstId =
+        created.recommended_first_suspect_id || created.suspects[0]?.id || null;
+
+      setCaseData(created);
+      setCaseGenMs(created.generation_ms ?? 12);
+      setTranscripts(emptyTranscripts);
+      setActiveSuspectId(firstId);
+      setDeductions({});
+      setPinnedQuote(null);
+      setPinnedSuspectId(null);
+      setSelectedEvidenceId(null);
+      setProbesBySuspect({});
+      setTellsBySuspect({});
+      setFreshEvidenceIds([]);
+      setLastVerdict(null);
+      setFolderMode("minimised");
+      setBoardOpen(false);
+      setPauseOpen(false);
+      setWarrantOpen(false);
+      setReport(null);
+      setDeskError(null);
+      syncUrlCase(created.case_id);
+      setRoundStartMs(performance.now());
+      setRoundElapsedMs(0);
+      setView("desk");
+
+      if (firstId) {
+        void loadProbesFor(created.case_id, firstId);
+      }
+    } catch (err) {
+      setLandingError(err instanceof Error ? err.message : String(err));
+      setView("landing");
+    }
+  };
+
   const activeSuspect = useMemo(
     () => caseData?.suspects.find((s) => s.id === activeSuspectId),
     [caseData, activeSuspectId]
   );
+
+  // Dynamically shift soundtrack between calm investigation and high-pressure tension
+  useEffect(() => {
+    const isTense =
+      view === "desk" &&
+      (Boolean(pinnedQuote) ||
+        warrantOpen ||
+        (activeSuspect?.composure ?? 100) < 62 ||
+        lastVerdict?.outcome === "cracked");
+    sfx.setMusicMood(isTense ? "tension" : "investigation");
+  }, [view, pinnedQuote, warrantOpen, activeSuspect?.composure, lastVerdict]);
 
   const activeChairIndex = useMemo(() => {
     if (!caseData || !activeSuspect) return 0;
@@ -316,10 +392,7 @@ export function App() {
     );
   }, [caseData, activeSuspect]);
 
-  const portraitMap = useMemo(
-    () => (caseData ? getDistinctArchetypePortraitMap(caseData.suspects) : {}),
-    [caseData]
-  );
+  const portraitMap = useCasePortraitMap(caseData?.case_id, caseData?.suspects);
 
   const selectedEvidence = useMemo(
     () => caseData?.evidence.find((e) => e.id === selectedEvidenceId),
@@ -434,7 +507,8 @@ export function App() {
       if (window.innerWidth < 768) {
         setMobileTab("folder");
       } else {
-        setFolderOpen(true);
+        setFolderSideTab("exhibits");
+        setFolderMode((m) => (m === "minimised" ? "side" : m));
       }
     }
   };
@@ -531,7 +605,7 @@ export function App() {
     }
     setDeskError(null);
     setBusy(true);
-    setFolderOpen(false);
+    setFolderMode("minimised");
     setMobileTab("room");
     const sid = pinnedSuspectId;
     const ev = selectedEvidence;
@@ -660,7 +734,7 @@ export function App() {
     setCaseData(null);
     setReport(null);
     setWarrantOpen(false);
-    setFolderOpen(false);
+    setFolderMode("minimised");
     setBoardOpen(false);
     setPauseOpen(false);
     setView("landing");
@@ -695,6 +769,17 @@ export function App() {
   }
 
   if (view === "desk" && caseData && activeSuspect) {
+    const tutorialGuide = computeTutorialGuide(
+      caseData,
+      activeSuspect.id,
+      transcripts,
+      pinnedQuote,
+      pinnedSuspectId,
+      selectedEvidenceId,
+      provenIds,
+      warrantOpen
+    );
+
     const cycleDeduction = (sid: string) => {
       sfx.paperFlip();
       setDeductions((prev) => {
@@ -709,6 +794,8 @@ export function App() {
 
     return (
       <div className="relative flex min-h-screen flex-col overflow-x-clip bg-obsidian text-parchment md:h-dvh md:w-screen md:overflow-hidden">
+        {tutorialGuide && <TutorialCoachBanner guide={tutorialGuide} />}
+
         {/* Diegetic Corner Polaroid Tabs, Top-Right Slate & Bottom-Right Folder Corner */}
         <CornerPolaroidRack
           caseData={caseData}
@@ -716,15 +803,21 @@ export function App() {
           portraitMap={portraitMap}
           deductions={deductions}
           freshEvidenceCount={freshEvidenceIds.length}
+          folderMinimised={folderMode === "minimised"}
+          musicOn={musicOn}
           ambienceOn={ambienceOn}
           sfxMuted={sfxMuted}
+          tutorialHighlightSuspectId={tutorialGuide?.highlightSuspectTabId}
+          tutorialHighlightWarrantBtn={tutorialGuide?.highlightWarrantBtn}
           onSelectSuspect={handleSelectSuspect}
           onCycleDeduction={cycleDeduction}
+          onToggleMusic={() => setMusicOn(sfx.toggleMusic())}
           onToggleAmbience={() => setAmbienceOn(sfx.toggleAmbience())}
           onToggleSfx={() => setSfxMuted(sfx.toggle())}
           onOpenFolder={() => {
             sfx.paperFlip();
-            setFolderOpen(true);
+            setFolderSideTab("exhibits");
+            setFolderMode("side");
           }}
           onOpenBoard={() => {
             sfx.paperFlip();
@@ -802,14 +895,19 @@ export function App() {
             suspect={activeSuspect}
             chairIndex={activeChairIndex}
             portraitOverride={portraitMap[activeSuspect.id]}
+            demeanorCue={tellsBySuspect[activeSuspect.id] || null}
             lastVerdict={lastVerdict}
             verdictKey={verdictKey}
             turnTriggerKey={`${activeSuspect.id}-${(transcripts[activeSuspect.id] || []).length}-${verdictKey}`}
+            turnsCount={(transcripts[activeSuspect.id] || []).length}
             tellReplayNonce={tellReplayNonce}
             sfxMuted={sfxMuted}
+            suppressedCutaway={false}
+            sideFolderOpen={folderMode === "side"}
             isStreaming={Boolean(
               streaming && streaming.suspectId === activeSuspect.id
             )}
+            onTriggerObserve={() => setTellReplayNonce((n) => n + 1)}
           />
 
           <CinemaSubtitleStage
@@ -821,6 +919,8 @@ export function App() {
             pinnedQuote={pinnedQuote}
             pinnedSuspectId={pinnedSuspectId}
             streaming={streaming}
+            sideFolderOpen={folderMode === "side"}
+            tutorialHighlightSentence={tutorialGuide?.highlightSentence}
             busy={busy}
             onPinQuote={handlePinQuote}
             onAsk={(q) => void handleAsk(q)}
@@ -838,7 +938,8 @@ export function App() {
               if (window.innerWidth < 768) {
                 setMobileTab("folder");
               } else {
-                setFolderOpen(true);
+                setFolderSideTab("transcript");
+                setFolderMode("side");
               }
             }}
           />
@@ -848,7 +949,7 @@ export function App() {
         {mobileTab === "folder" && (
           <div className="p-2 md:hidden">
             <ManilaCaseFolder
-              open={true}
+              mode="center"
               inlineMobile={true}
               caseTitle={caseData.title}
               caseId={caseData.case_id}
@@ -859,13 +960,21 @@ export function App() {
               evidence={caseData.evidence}
               lockedLeads={caseData.locked_leads}
               totalEvidenceCount={caseData.total_evidence_count}
+              timeline={caseData.timeline}
+              portraitSrc={portraitMap[activeSuspect.id]}
+              demeanorCue={tellsBySuspect[activeSuspect.id] || null}
+              deductionStatus={deductions[activeSuspect.id] || ""}
               pinnedQuote={pinnedQuote}
               pinnedSuspectId={pinnedSuspectId}
               selectedEvidenceId={selectedEvidenceId}
               freshEvidenceIds={freshEvidenceIds}
               testedEvidenceIds={testedIds}
               provenEvidenceIds={provenIds}
+              tutorialHighlightSentence={tutorialGuide?.highlightSentence}
+              tutorialHighlightEvidenceId={tutorialGuide?.highlightEvidenceId}
+              tutorialHighlightConfrontBtn={tutorialGuide?.highlightConfrontBtn}
               busy={busy}
+              onChangeMode={() => setMobileTab("room")}
               onPinQuote={handlePinQuote}
               onClearPin={() => {
                 setPinnedQuote(null);
@@ -885,14 +994,14 @@ export function App() {
                   activeSuspect.visual_tell
                 )
               }
-              onClose={() => setMobileTab("room")}
             />
           </div>
         )}
 
-        {/* Desktop Bi-Fold Manila Case Folder */}
+        {/* Desktop 3-State Manila Case Folder (Minimised Corner <-> Right-Side Docked <-> [←] Center Spread) */}
         <ManilaCaseFolder
-          open={folderOpen}
+          mode={folderMode}
+          initialSideTab={folderSideTab}
           caseTitle={caseData.title}
           caseId={caseData.case_id}
           suspect={activeSuspect}
@@ -902,13 +1011,24 @@ export function App() {
           evidence={caseData.evidence}
           lockedLeads={caseData.locked_leads}
           totalEvidenceCount={caseData.total_evidence_count}
+          timeline={caseData.timeline}
+          portraitSrc={portraitMap[activeSuspect.id]}
+          demeanorCue={tellsBySuspect[activeSuspect.id] || null}
+          deductionStatus={deductions[activeSuspect.id] || ""}
           pinnedQuote={pinnedQuote}
           pinnedSuspectId={pinnedSuspectId}
           selectedEvidenceId={selectedEvidenceId}
           freshEvidenceIds={freshEvidenceIds}
           testedEvidenceIds={testedIds}
           provenEvidenceIds={provenIds}
+          tutorialHighlightSentence={tutorialGuide?.highlightSentence}
+          tutorialHighlightEvidenceId={tutorialGuide?.highlightEvidenceId}
+          tutorialHighlightConfrontBtn={tutorialGuide?.highlightConfrontBtn}
           busy={busy}
+          onChangeMode={(m) => {
+            sfx.paperFlip();
+            setFolderMode(m);
+          }}
           onPinQuote={handlePinQuote}
           onClearPin={() => {
             setPinnedQuote(null);
@@ -928,7 +1048,6 @@ export function App() {
               activeSuspect.visual_tell
             )
           }
-          onClose={() => setFolderOpen(false)}
         />
 
         {/* Full-Screen Turn-to-Wall Detective Corkboard */}
@@ -958,9 +1077,11 @@ export function App() {
           caseData={caseData}
           caseGenMs={caseGenMs}
           roundElapsedMs={roundElapsedMs}
+          musicOn={musicOn}
           ambienceOn={ambienceOn}
           voiceEnabled={voiceEnabled}
           sfxMuted={sfxMuted}
+          onToggleMusic={() => setMusicOn(sfx.toggleMusic())}
           onToggleAmbience={() => setAmbienceOn(sfx.toggleAmbience())}
           onToggleVoice={() => {
             const next = !voiceEnabled;
@@ -970,6 +1091,7 @@ export function App() {
           }}
           onToggleSfx={() => setSfxMuted(sfx.toggle())}
           onReplayIntro={() => setView("walkthrough")}
+          onStartTutorial={() => void handleStartTutorial()}
           onMainMenu={handleResetToMenu}
           onClose={() => setPauseOpen(false)}
         />
@@ -982,6 +1104,15 @@ export function App() {
             portraitMap={portraitMap}
             defaultSuspectId={activeSuspect.id}
             provenEvidenceIds={provenIds}
+            isTutorial={Boolean(tutorialGuide)}
+            tutorialRecommendedSuspectId={
+              tutorialGuide?.warrantRecommendedSuspectId
+            }
+            tutorialRecommendedEvidenceIds={
+              tutorialGuide?.warrantRecommendedEvidenceIds
+            }
+            tutorialAvoidEvidenceId={tutorialGuide?.warrantAvoidEvidenceId}
+            tutorialSuggestedTheory={tutorialGuide?.warrantSuggestedTheory}
             busy={busy}
             error={warrantError}
             onClose={() => setWarrantOpen(false)}
@@ -998,7 +1129,8 @@ export function App() {
             if (window.innerWidth < 768) {
               setMobileTab("folder");
             } else {
-              setFolderOpen(true);
+              setFolderSideTab("exhibits");
+              setFolderMode("side");
             }
           }}
         />
@@ -1012,11 +1144,14 @@ export function App() {
       loadingRecent={loadingRecent}
       sfxMuted={sfxMuted}
       ambienceOn={ambienceOn}
+      musicOn={musicOn}
       error={landingError}
       onToggleSfx={() => setSfxMuted(sfx.toggle())}
       onToggleAmbience={() => setAmbienceOn(sfx.toggleAmbience())}
+      onToggleMusic={() => setMusicOn(sfx.toggleMusic())}
       onRefreshRecent={() => void loadRecent()}
       onCreateCase={(name, theme) => void handleCreateCase(name, theme)}
+      onStartTutorial={(name) => void handleStartTutorial(name)}
       onOpenRecentCase={(id) => void openExistingCase(id)}
     />
   );

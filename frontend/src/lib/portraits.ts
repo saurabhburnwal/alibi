@@ -41,6 +41,126 @@ const PORTRAIT_RING = [
   artistImg,
 ];
 
+const FEMALE_PORTRAIT_SET = new Set<string>([
+  heiressImg,
+  curatorImg,
+  scientistImg,
+  gameScreenImg,
+]);
+
+const FEMALE_PORTRAIT_RING = [
+  heiressImg,
+  curatorImg,
+  scientistImg,
+  gameScreenImg,
+];
+
+const MALE_PORTRAIT_SET = new Set<string>([
+  archivistImg,
+  financierImg,
+  guardImg,
+  physicianImg,
+  artistImg,
+]);
+
+const MALE_PORTRAIT_RING = [
+  financierImg,
+  archivistImg,
+  artistImg,
+  physicianImg,
+  guardImg,
+];
+
+const KNOWN_FEMALE_NAMES = new Set([
+  "pippa",
+  "clara",
+  "camille",
+  "nora",
+  "elena",
+  "vera",
+  "celeste",
+  "evelyn",
+  "iris",
+  "margot",
+  "freya",
+  "sylvia",
+  "beatrice",
+  "lydia",
+  "vivian",
+  "alice",
+  "diana",
+  "fiona",
+  "hannah",
+  "sophia",
+  "chloe",
+  "grace",
+  "maeve",
+  "audrey",
+  "stella",
+  "simone",
+  "genevieve",
+  "delilah",
+  "valerie",
+  "naomi",
+  "ruth",
+  "esther",
+]);
+
+const KNOWN_MALE_NAMES = new Set([
+  "milo",
+  "marcus",
+  "bram",
+  "arthur",
+  "victor",
+  "barnaby",
+  "julian",
+  "gideon",
+  "silas",
+  "felix",
+  "hugo",
+  "edgar",
+  "sebastian",
+  "alec",
+  "malcolm",
+  "vincent",
+  "walter",
+  "harold",
+  "leon",
+  "anton",
+  "jonah",
+  "ezra",
+  "luca",
+]);
+
+function inferSuspectGender(
+  suspect: PublicSuspect
+): "female" | "male" | "unknown" {
+  const rawName = suspect.name
+    .replace(/^(dr\.|prof\.|det\.|mr\.|mrs\.|ms\.|miss|capt\.|sgt\.)\s+/i, "")
+    .trim();
+  const firstToken = (rawName.split(/\s+/)[0] || "").toLowerCase();
+
+  if (/^(mrs\.|ms\.|miss)\s+/i.test(suspect.name)) return "female";
+  if (/^mr\.\s+/i.test(suspect.name)) return "male";
+  if (KNOWN_FEMALE_NAMES.has(firstToken)) return "female";
+  if (KNOWN_MALE_NAMES.has(firstToken)) return "male";
+
+  const text = `${suspect.role} ${suspect.public_bio}`;
+  const hasFemalePronoun =
+    /\b(she|her|hers|herself|woman|lady|sister|daughter|wife|widow|heiress|waitress|actress|niece|mother)\b/i.test(
+      text
+    );
+  const hasMalePronoun =
+    /\b(he|him|his|himself|man|gentleman|brother|son|husband|widower|nephew|father)\b/i.test(
+      text
+    );
+  if (hasFemalePronoun && !hasMalePronoun) return "female";
+  if (hasMalePronoun && !hasFemalePronoun) return "male";
+
+  if (/(a|ia|ie|ette|ine|elle|yn)$/.test(firstToken)) return "female";
+  return "unknown";
+}
+
 export interface SceneVisualPreset {
   src: string;
   cameraPosition: string;
@@ -53,11 +173,24 @@ export function getArchetypeFallbackSrc(
   suspect: PublicSuspect,
   chairIndex = 0
 ): string {
+  const gender = inferSuspectGender(suspect);
   const byArchetype = ARCHETYPE_PORTRAITS[suspect.avatar_archetype];
+
   if (byArchetype) {
-    // Rotate deterministically if chairIndex > 0 collides with an already rendered archetype?
-    // Caller should avoid duplicate portraits across chairs via getDistinctArchetypePortraits.
+    if (gender === "female" && !FEMALE_PORTRAIT_SET.has(byArchetype)) {
+      return FEMALE_PORTRAIT_RING[chairIndex % FEMALE_PORTRAIT_RING.length];
+    }
+    if (gender === "male" && !MALE_PORTRAIT_SET.has(byArchetype)) {
+      return MALE_PORTRAIT_RING[chairIndex % MALE_PORTRAIT_RING.length];
+    }
     return byArchetype;
+  }
+
+  if (gender === "female") {
+    return FEMALE_PORTRAIT_RING[chairIndex % FEMALE_PORTRAIT_RING.length];
+  }
+  if (gender === "male") {
+    return MALE_PORTRAIT_RING[chairIndex % MALE_PORTRAIT_RING.length];
   }
   return PORTRAIT_RING[chairIndex % PORTRAIT_RING.length] || gameScreenImg;
 }
@@ -69,14 +202,29 @@ export function getDistinctArchetypePortraitMap(
   const map: Record<string, string> = {};
 
   suspects.forEach((s, idx) => {
+    const gender = inferSuspectGender(s);
     const primary = ARCHETYPE_PORTRAITS[s.avatar_archetype];
-    if (primary && !used.has(primary)) {
+    const genderRing =
+      gender === "female"
+        ? FEMALE_PORTRAIT_RING
+        : gender === "male"
+          ? MALE_PORTRAIT_RING
+          : PORTRAIT_RING;
+    const primaryMatchesGender =
+      !primary ||
+      gender === "unknown" ||
+      (gender === "female" && FEMALE_PORTRAIT_SET.has(primary)) ||
+      (gender === "male" && MALE_PORTRAIT_SET.has(primary));
+
+    if (primary && primaryMatchesGender && !used.has(primary)) {
       used.add(primary);
       map[s.id] = primary;
       return;
     }
-    const nextFree = PORTRAIT_RING.find((img) => !used.has(img));
-    const chosen = nextFree || PORTRAIT_RING[idx % PORTRAIT_RING.length] || gameScreenImg;
+
+    const nextFree = genderRing.find((img) => !used.has(img));
+    const chosen =
+      nextFree || genderRing[idx % genderRing.length] || gameScreenImg;
     used.add(chosen);
     map[s.id] = chosen;
   });
@@ -122,7 +270,57 @@ export function getSuspectScenePreset(
   };
 }
 
-export function getEvidenceArtifactImage(category: string): {
+const EVIDENCE_ARTIFACT_PRESETS: Array<{
+  src: string;
+  objectPosition: string;
+  filter: string;
+  artifactKind:
+    | "Crime-Scene Photo"
+    | "Confidential Forensic Dossier"
+    | "Electronic Intercept";
+}> = [
+  {
+    src: evidenceLatchImg,
+    objectPosition: "48% 50%",
+    filter: "contrast(1.12) sepia(0.18) brightness(0.9)",
+    artifactKind: "Crime-Scene Photo",
+  },
+  {
+    src: evidenceAutopsyImg,
+    objectPosition: "64% 48%",
+    filter: "contrast(1.1) sepia(0.22) brightness(0.92)",
+    artifactKind: "Confidential Forensic Dossier",
+  },
+  {
+    src: investigationBoardImg,
+    objectPosition: "78% 66%",
+    filter: "contrast(1.18) brightness(0.84) saturate(0.72)",
+    artifactKind: "Electronic Intercept",
+  },
+  {
+    src: gameScreenImg,
+    objectPosition: "68% 72%",
+    filter: "contrast(1.16) sepia(0.24) brightness(0.84)",
+    artifactKind: "Crime-Scene Photo",
+  },
+  {
+    src: evidenceAutopsyImg,
+    objectPosition: "28% 36%",
+    filter: "contrast(1.14) sepia(0.14) saturate(0.82)",
+    artifactKind: "Confidential Forensic Dossier",
+  },
+  {
+    src: evidenceLatchImg,
+    objectPosition: "22% 72%",
+    filter: "contrast(1.15) saturate(0.78) brightness(0.88)",
+    artifactKind: "Crime-Scene Photo",
+  },
+];
+
+export function getEvidenceArtifactImage(
+  category: string,
+  index = 0
+): {
   src: string;
   objectPosition: string;
   filter: string;
@@ -131,26 +329,15 @@ export function getEvidenceArtifactImage(category: string): {
     | "Confidential Forensic Dossier"
     | "Electronic Intercept";
 } {
-  if (category === "forensic" || category === "document") {
-    return {
-      src: evidenceAutopsyImg,
-      objectPosition: category === "forensic" ? "58% 45%" : "42% 38%",
-      filter: "contrast(1.08) sepia(0.08)",
-      artifactKind: "Confidential Forensic Dossier",
-    };
-  }
-  if (category === "digital") {
-    return {
-      src: investigationBoardImg,
-      objectPosition: "76% 62%",
-      filter: "contrast(1.18) brightness(0.86) saturate(0.7)",
-      artifactKind: "Electronic Intercept",
-    };
-  }
-  return {
-    src: evidenceLatchImg,
-    objectPosition: category === "weapon" ? "56% 52%" : "44% 48%",
-    filter: "contrast(1.12) saturate(0.84)",
-    artifactKind: "Crime-Scene Photo",
-  };
+  const categoryOffset =
+    category === "forensic" || category === "document"
+      ? 1
+      : category === "digital"
+        ? 2
+        : category === "weapon"
+          ? 0
+          : 3;
+  return EVIDENCE_ARTIFACT_PRESETS[
+    (categoryOffset + index) % EVIDENCE_ARTIFACT_PRESETS.length
+  ];
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlertTriangle, Lock, Scale } from "lucide-react";
+import { AlertTriangle, Eye, Lock, Scale } from "lucide-react";
 import type { ConfrontVerdictEvent, PublicSuspect } from "../types/api";
 import { getSuspectScenePreset } from "../lib/portraits";
 import { useSuspectPortrait } from "../lib/useSuspectPortrait";
@@ -77,12 +77,17 @@ interface InterrogationSceneStageProps {
   suspect: PublicSuspect;
   chairIndex: number;
   portraitOverride?: string;
+  demeanorCue: string | null;
   lastVerdict: ConfrontVerdictEvent | null;
   verdictKey: number;
   turnTriggerKey: string;
+  turnsCount?: number;
   tellReplayNonce: number;
   sfxMuted: boolean;
+  suppressedCutaway?: boolean;
+  sideFolderOpen?: boolean;
   isStreaming: boolean;
+  onTriggerObserve: () => void;
 }
 
 export function InterrogationSceneStage({
@@ -90,12 +95,17 @@ export function InterrogationSceneStage({
   suspect,
   chairIndex,
   portraitOverride,
+  demeanorCue,
   lastVerdict,
   verdictKey,
   turnTriggerKey,
+  turnsCount,
   tellReplayNonce,
   sfxMuted,
+  suppressedCutaway = false,
+  sideFolderOpen = false,
   isStreaming,
+  onTriggerObserve,
 }: InterrogationSceneStageProps) {
   const reducedMotion = useReducedMotion();
   const { activeSrc, fallbackSrc } = useSuspectPortrait(
@@ -246,13 +256,40 @@ export function InterrogationSceneStage({
         </div>
       )}
 
-      {/* Mid-Right Pre-Cached Tell Cutaway Insert (~4s auto-fade + on-demand replay) */}
+      {/* On-Body Diegetic ◎ Observation Reticle (replaces [bracketed] subtitle text) */}
+      {!suspect.lawyered_up && (Boolean(demeanorCue) || suspect.visual_tell !== "calm") && (
+        <button
+          type="button"
+          id="suspect-focus-reticle"
+          onClick={onTriggerObserve}
+          title="Observe suspect body language closely"
+          className="group pointer-events-auto absolute top-[49%] left-[33%] z-20 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-2 md:flex cursor-pointer"
+        >
+          <span className="relative flex h-9 w-9 items-center justify-center rounded-full border border-gold-bright/85 bg-obsidian/55 text-gold-bright shadow-[0_0_20px_rgba(200,155,60,0.45)] backdrop-blur-[1px] transition group-hover:scale-110 group-hover:border-white group-hover:bg-oxblood/85 group-hover:text-white">
+            {!reducedMotion && (
+              <span className="absolute inset-0 rounded-full border border-gold-bright/55 animate-ping" />
+            )}
+            <Eye className="h-4 w-4" />
+          </span>
+          <span className="border border-gold/40 bg-obsidian/88 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.16em] text-gold-bright uppercase opacity-0 transition group-hover:opacity-100">
+            Observe Tell
+          </span>
+        </button>
+      )}
+
+      {/* Mid-Right Observation Lens + Pre-Cached Tell Cutaway */}
       <TellCutawayInsert
+        caseId={caseId}
         suspectId={suspect.id}
         tell={suspect.visual_tell}
+        demeanorCue={demeanorCue}
+        fallbackPortraitSrc={activeSrc || fallbackSrc}
         turnTriggerKey={turnTriggerKey}
+        turnNumber={turnsCount}
         replayNonce={tellReplayNonce}
         sfxMuted={sfxMuted}
+        suppressed={suppressedCutaway}
+        sideFolderOpen={sideFolderOpen}
       />
 
       {/* Dramatic Contradiction / Verdict Stamp Slam (Borderless Film Moment) */}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useReducedMotion } from "motion/react";
-import { Mic, MicOff, ScrollText, Volume2 } from "lucide-react";
-import type { PublicSuspect, TranscriptTurnView, VisualTell } from "../types/api";
+import { Eye, Mic, MicOff, ScrollText, Volume2 } from "lucide-react";
+import type { PublicSuspect, TranscriptTurnView } from "../types/api";
 import {
   findMentionedSuspectNames,
   splitIntoPinnableSentences,
@@ -24,16 +24,6 @@ export interface StreamingDraft {
   text: string;
 }
 
-const WHISPER_BY_TELL: Record<VisualTell, string> = {
-  calm: "Breathing measured; holds steady eye contact across the oak table.",
-  eye_dart: "Glances sharply toward the corridor door as timelines narrow.",
-  hand_tremor: "Knuckles whiten against the chair spindle under pressure.",
-  sweat_nervous: "Swallows hard beneath the overhead lamp; collar dampens.",
-  defensive_glare: "Jaws tighten; leans back sharply against the chair.",
-  rattled_crack: "Voice fractures; scrambles to patch the exposed contradiction.",
-  lawyered_up: "Folds arms flat across chest; refuses another word.",
-};
-
 interface SpeechRecLike {
   lang: string;
   interimResults: boolean;
@@ -54,6 +44,8 @@ interface CinemaSubtitleStageProps {
   pinnedQuote: string | null;
   pinnedSuspectId: string | null;
   streaming: StreamingDraft | null;
+  sideFolderOpen?: boolean;
+  tutorialHighlightSentence?: string | null;
   busy: boolean;
   onPinQuote: (sentence: string) => void;
   onAsk: (question: string) => void;
@@ -71,6 +63,8 @@ export function CinemaSubtitleStage({
   pinnedQuote,
   pinnedSuspectId,
   streaming,
+  sideFolderOpen = false,
+  tutorialHighlightSentence = null,
   busy,
   onPinQuote,
   onAsk,
@@ -79,7 +73,6 @@ export function CinemaSubtitleStage({
   onOpenHistory,
 }: CinemaSubtitleStageProps) {
   const reducedMotion = useReducedMotion();
-  const [customOpen, setCustomOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [listening, setListening] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -137,8 +130,7 @@ export function CinemaSubtitleStage({
       if (busy || suspect.lawyered_up) return;
       if (e.key === "/") {
         e.preventDefault();
-        setCustomOpen(true);
-        window.setTimeout(() => inputRef.current?.focus(), 30);
+        window.setTimeout(() => inputRef.current?.focus(), 20);
       } else if (["1", "2", "3"].includes(e.key)) {
         const idx = Number(e.key) - 1;
         if (probes[idx]) {
@@ -157,7 +149,6 @@ export function CinemaSubtitleStage({
     if (!clean || busy || suspect.lawyered_up) return;
     onAsk(clean);
     setQuestion("");
-    setCustomOpen(false);
   };
 
   const handleMic = () => {
@@ -173,7 +164,6 @@ export function CinemaSubtitleStage({
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     setListening(true);
-    setCustomOpen(true);
     rec.onresult = (ev) => {
       const transcript = ev.results?.[0]?.[0]?.transcript || "";
       if (transcript.trim()) {
@@ -185,10 +175,9 @@ export function CinemaSubtitleStage({
     rec.start();
   };
 
-  const stageWhisper =
-    demeanorTell ||
-    WHISPER_BY_TELL[suspect.visual_tell] ||
-    WHISPER_BY_TELL.calm;
+  const hasObserveCue =
+    !suspect.lawyered_up &&
+    (Boolean(demeanorTell && demeanorTell.trim()) || suspect.visual_tell !== "calm");
 
   const isConfrontation =
     activeStreaming?.mode === "confront" ||
@@ -197,10 +186,16 @@ export function CinemaSubtitleStage({
   const renderSubtitleSentences = (text: string) => {
     const sentences = splitIntoPinnableSentences(text);
     return (
-      <div className="cinema-subtitle flex flex-wrap justify-center gap-x-2 gap-y-1 text-center text-[22px] leading-[1.52] text-parchment sm:text-[24px]">
+      <div className="flex flex-wrap gap-x-1.5 gap-y-0.5 text-left font-serif text-[20px] leading-[1.45] text-parchment sm:text-[22px]">
         {sentences.map((sentence, idx) => {
           const isPinned =
             pinnedQuote === sentence && pinnedSuspectId === suspect.id;
+          const isTutorialTarget = Boolean(
+            tutorialHighlightSentence &&
+              sentence
+                .toLowerCase()
+                .includes(tutorialHighlightSentence.slice(0, 22).toLowerCase())
+          );
           const mentioned = findMentionedSuspectNames(
             sentence,
             allSuspects,
@@ -211,15 +206,22 @@ export function CinemaSubtitleStage({
               key={`${idx}-${sentence.slice(0, 18)}`}
               type="button"
               onClick={() => onPinQuote(sentence)}
-              title="Click line to challenge in Case Folder"
-              className={`cursor-pointer rounded-[2px] px-1.5 py-0.5 text-center transition ${
+              title="Click sentence to challenge in Case Folder"
+              className={`cursor-pointer rounded-[2px] px-1 py-0.5 text-left transition ${
                 isPinned
                   ? "oxblood-pin-highlight underline decoration-oxblood-border underline-offset-4"
-                  : mentioned.length > 0
-                    ? "underline decoration-gold-bright/80 decoration-dotted underline-offset-4 hover:bg-oxblood/30 hover:text-white"
-                    : "hover:bg-oxblood/28 hover:underline hover:decoration-oxblood-border hover:underline-offset-4"
+                  : isTutorialTarget
+                    ? "ring-2 ring-emerald-400 bg-emerald-950/75 text-white shadow-[0_0_20px_rgba(16,185,129,0.55)]"
+                    : mentioned.length > 0
+                      ? "underline decoration-gold-bright/80 decoration-dotted underline-offset-4 hover:bg-oxblood/30 hover:text-white"
+                      : "hover:bg-oxblood/28 hover:underline hover:decoration-oxblood-border hover:underline-offset-4"
               }`}
             >
+              {isTutorialTarget && (
+                <span className="mr-1.5 inline-block rounded-[2px] bg-emerald-400 px-1.5 py-0.5 align-middle font-mono text-[10px] font-extrabold tracking-wider text-obsidian uppercase animate-pulse">
+                  ★ Click Lie
+                </span>
+              )}
               {sentence}
             </button>
           );
@@ -228,119 +230,118 @@ export function CinemaSubtitleStage({
     );
   };
 
-  const hasActiveTellClip =
-    !suspect.lawyered_up &&
-    [
-      "hand_tremor",
-      "eye_dart",
-      "sweat_nervous",
-      "defensive_glare",
-      "rattled_crack",
-    ].includes(suspect.visual_tell);
-
   return (
-    <div className="relative z-20 mx-auto mt-auto flex w-full max-w-4xl flex-col items-center px-4 pb-5 pt-4 text-center sm:px-8 sm:pb-7">
-      {/* Behavioral Cue Whisper + Optional Tell Replay */}
-      <div className="flex flex-wrap items-center justify-center gap-2.5">
-        <p className="cinema-subtitle font-serif text-[15px] italic text-parchment-muted sm:text-base">
-          [{stageWhisper}]
-        </p>
-        {hasActiveTellClip && onReplayTell && (
-          <button
-            type="button"
-            id="replay-tell-btn"
-            onClick={onReplayTell}
-            title="Replay suspect physical tell close-up"
-            className="hidden font-mono text-[11px] font-bold tracking-[0.14em] text-gold uppercase transition hover:text-gold-bright md:inline-block cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]"
-          >
-            [Replay Tell]
-          </button>
-        )}
-      </div>
+    <div
+      className={`relative z-20 mt-auto flex w-full flex-col items-stretch px-4 pb-4 pt-3 transition-[padding] duration-200 md:pl-6 ${
+        sideFolderOpen
+          ? "md:pr-[calc(clamp(420px,46vw,690px)+2rem)]"
+          : "md:pr-[296px]"
+      }`}
+    >
+      {/* Framed Noir Witness Speech Slate Box */}
+      <div className="w-full rounded-[3px] border border-gold/30 bg-[#0b0d12]/92 px-4 py-3 text-left shadow-[0_18px_44px_rgba(0,0,0,0.92)] backdrop-blur-[2px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-1.5 font-mono text-[11px] font-bold tracking-[0.18em] uppercase">
+          <div className="flex items-center gap-2">
+            <span className="text-gold-bright">{suspect.name}</span>
+            <span className="text-white/30">•</span>
+            <span className="text-parchment-muted">Turn {turns.length}</span>
+          </div>
 
-      {/* Borderless Speaker Label + Inline Audio/Log Triggers */}
-      <div className="mt-1.5 flex flex-wrap items-center justify-center gap-3 font-mono text-xs font-bold tracking-[0.2em] uppercase">
-        <span className="text-gold-bright drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
-          {suspect.name}
-        </span>
-        <span className="text-white/30">•</span>
-        <span className="text-parchment-muted">{suspect.role}</span>
+          <div className="flex items-center gap-3">
+            {displayText && (
+              <button
+                type="button"
+                onClick={() => onSpeakText(displayText)}
+                title="Play suspect voice"
+                className="inline-flex items-center gap-1 text-parchment-muted hover:text-gold-bright cursor-pointer"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+              </button>
+            )}
 
-        {displayText && (
-          <button
-            type="button"
-            onClick={() => onSpeakText(displayText)}
-            title="Play suspect voice"
-            className="inline-flex items-center gap-1 text-parchment-muted hover:text-gold-bright cursor-pointer"
-          >
-            <Volume2 className="h-3.5 w-3.5" />
-          </button>
-        )}
+            {hasObserveCue && onReplayTell && (
+              <button
+                type="button"
+                id="observe-suspect-btn"
+                onClick={onReplayTell}
+                title="Inspect suspect body language close-up"
+                className="hidden items-center gap-1 text-gold/90 transition hover:text-gold-bright md:inline-flex cursor-pointer"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Observe
+              </button>
+            )}
 
-        <button
-          type="button"
-          id="open-history-btn"
-          onClick={onOpenHistory}
-          className="inline-flex items-center gap-1 text-gold/90 hover:text-gold-bright cursor-pointer"
-        >
-          <ScrollText className="h-3.5 w-3.5" />
-          [T] Log ({turns.length + (suspect.opening_statement ? 1 : 0)})
-        </button>
-      </div>
-
-      {/* Confrontation Challenged Quote Recap (if active or latest turn) */}
-      {isConfrontation && (
-        <div className="cinema-subtitle mt-2 max-w-2xl font-serif text-[15px] italic text-red-200/90">
-          Challenged &ldquo;
-          {activeStreaming
-            ? activeStreaming.pinnedQuote
-            : latestTurn?.pinned_quote}
-          &rdquo; with{" "}
-          <span className="font-mono text-xs not-italic font-bold text-gold-bright uppercase">
-            [{activeStreaming ? activeStreaming.evidenceTitle : latestTurn?.evidence_title}]
-          </span>
+            <button
+              type="button"
+              id="open-history-btn"
+              onClick={onOpenHistory}
+              className="inline-flex items-center gap-1 text-gold/90 hover:text-gold-bright cursor-pointer"
+            >
+              <ScrollText className="h-3.5 w-3.5" />
+              [T] Log ({turns.length + (suspect.opening_statement ? 1 : 0)})
+            </button>
+          </div>
         </div>
-      )}
 
-      {/* Borderless Cinema Subtitle Lines */}
-      <div
-        onClick={() => {
-          if (!isTypingFinished) setRevealedChars(displayText.length);
-        }}
-        className="mt-2.5 max-w-3xl"
-      >
-        {activeStreaming ? (
-          <p className="cinema-subtitle text-center text-[22px] leading-[1.52] text-parchment sm:text-[24px]">
-            {activeStreaming.text || "..."}
-            <span className="ml-1 inline-block h-5 w-1.5 animate-pulse bg-gold-bright align-middle" />
-          </p>
-        ) : isTypingFinished ? (
-          renderSubtitleSentences(displayText)
-        ) : (
-          <p className="cinema-subtitle text-center text-[22px] leading-[1.52] text-parchment sm:text-[24px]">
-            {displayText.slice(0, revealedChars)}
-            <span className="ml-1 inline-block h-5 w-1.5 animate-pulse bg-gold-bright align-middle" />
-          </p>
+        {/* Confrontation Challenged Quote Recap (if active or latest turn) */}
+        {isConfrontation && (
+          <div className="mt-2 border-l-2 border-oxblood-border bg-oxblood/15 px-2.5 py-1 font-serif text-[14px] italic text-red-200/95">
+            Challenged &ldquo;
+            {activeStreaming
+              ? activeStreaming.pinnedQuote
+              : latestTurn?.pinned_quote}
+            &rdquo; with{" "}
+            <span className="font-mono text-[11px] not-italic font-bold text-gold-bright uppercase">
+              [{activeStreaming ? activeStreaming.evidenceTitle : latestTurn?.evidence_title}]
+            </span>
+          </div>
         )}
+
+        {/* Pinnable Witness Lines */}
+        <div
+          onClick={() => {
+            if (!isTypingFinished) setRevealedChars(displayText.length);
+          }}
+          className="mt-2"
+        >
+          {activeStreaming ? (
+            <p className="text-left font-serif text-[20px] leading-[1.45] text-parchment sm:text-[22px]">
+              {activeStreaming.text || "..."}
+              <span className="ml-1 inline-block h-5 w-1.5 animate-pulse bg-gold-bright align-middle" />
+            </p>
+          ) : isTypingFinished ? (
+            renderSubtitleSentences(displayText)
+          ) : (
+            <p className="text-left font-serif text-[20px] leading-[1.45] text-parchment sm:text-[22px]">
+              {displayText.slice(0, revealedChars)}
+              <span className="ml-1 inline-block h-5 w-1.5 animate-pulse bg-gold-bright align-middle" />
+            </p>
+          )}
+        </div>
       </div>
 
-      {/* Numbered Dialogue Options (Zero Boxes — L.A. Noire / Disco Elysium List) */}
+      {/* Framed (1) (2) (3) Interrogation Choice Bars */}
       {!suspect.lawyered_up && (
-        <div className="mt-4 w-full max-w-2xl border-t border-white/12 pt-3">
+        <>
           {probes.length > 0 && (
-            <div className="flex flex-col items-start gap-1 text-left">
+            <div className="mt-2 flex w-full flex-col gap-1.5">
               {probes.slice(0, 3).map((probe, idx) => (
                 <button
                   key={`${idx}-${probe}`}
                   type="button"
                   disabled={busy}
                   onClick={() => onAsk(probe)}
-                  className="group cinema-subtitle flex w-full items-baseline gap-2.5 py-0.5 text-left transition disabled:opacity-45 cursor-pointer"
+                  className={`group flex w-full items-center gap-3 rounded-[3px] border px-3.5 py-2 text-left transition disabled:opacity-45 cursor-pointer ${
+                    idx === 0
+                      ? "border-gold/65 bg-[#16130f]/94 shadow-[0_0_16px_rgba(200,155,60,0.14)] hover:border-gold-bright"
+                      : "border-white/15 bg-[#0d0f14]/92 hover:border-gold-bright/75 hover:bg-[#171410]/95"
+                  }`}
                 >
-                  <span className="shrink-0 font-mono text-xs font-bold tracking-wider text-gold group-hover:text-gold-bright">
-                    [{idx + 1}]
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-gold/55 font-mono text-[11px] font-bold text-gold-bright group-hover:border-gold-bright group-hover:bg-gold group-hover:text-obsidian">
+                    {idx + 1}
                   </span>
-                  <span className="font-serif text-[17.5px] leading-snug text-parchment/88 transition group-hover:translate-x-1 group-hover:text-gold-bright sm:text-[18.5px]">
+                  <span className="font-serif text-[16.5px] leading-snug text-parchment group-hover:text-white">
                     {probe}
                   </span>
                 </button>
@@ -348,56 +349,13 @@ export function CinemaSubtitleStage({
             </div>
           )}
 
-          {/* Minimal Bottom Prompt Actions */}
-          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-5 font-mono text-xs font-bold tracking-[0.14em] uppercase">
-            <button
-              type="button"
-              onClick={() => {
-                setCustomOpen((v) => !v);
-                if (!customOpen) {
-                  window.setTimeout(() => inputRef.current?.focus(), 30);
-                }
-              }}
-              className={`transition cursor-pointer ${
-                customOpen
-                  ? "text-gold-bright"
-                  : "text-parchment-muted hover:text-parchment"
-              }`}
-            >
-              <span className="text-gold">[/]</span>{" "}
-              {customOpen ? "Hide Custom Line" : "Ask Custom Question"}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleMic}
-              disabled={busy}
-              className={`inline-flex items-center gap-1.5 transition cursor-pointer ${
-                listening
-                  ? "text-oxblood-border"
-                  : "text-parchment-muted hover:text-parchment"
-              }`}
-            >
-              {listening ? (
-                <MicOff className="h-3.5 w-3.5" />
-              ) : (
-                <Mic className="h-3.5 w-3.5 text-gold" />
-              )}
-              {listening ? "Listening..." : "Speak Aloud"}
-            </button>
-
-            <span className="hidden text-parchment-muted/75 sm:inline">
-              • Hover subtitle &amp; click to challenge lie
-            </span>
-          </div>
-
-          {/* On-Demand Minimal Single-Underline Custom Typewriter Prompt */}
-          {customOpen && (
-            <form
-              onSubmit={handleSubmitCustom}
-              className="mt-2.5 flex items-center gap-3 border-b border-gold/65 pb-1.5"
-            >
-              <span className="font-mono text-sm font-bold text-gold">&gt;</span>
+          {/* Always-Visible Custom Question Bar */}
+          <form
+            onSubmit={handleSubmitCustom}
+            className="mt-2 flex w-full items-stretch gap-1.5"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-[3px] border border-white/18 bg-[#090b0f]/94 px-3 py-1.5 focus-within:border-gold/75">
+              <span className="font-mono text-xs font-bold text-gold/80">✎</span>
               <input
                 ref={inputRef}
                 id="question-input"
@@ -406,20 +364,40 @@ export function CinemaSubtitleStage({
                 disabled={busy}
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Type your own question and press Enter..."
-                className="min-w-0 flex-1 bg-transparent font-serif text-lg text-parchment placeholder:text-parchment-muted/60 focus:outline-none"
+                placeholder="Type your own interrogation question..."
+                className="min-w-0 flex-1 bg-transparent font-serif text-[16px] text-parchment placeholder:text-parchment-muted/65 focus:outline-none"
               />
-              <button
-                id="ask-submit-btn"
-                type="submit"
-                disabled={busy || !question.trim()}
-                className="font-mono text-xs font-bold tracking-wider text-gold-bright uppercase hover:text-white disabled:opacity-40 cursor-pointer"
-              >
-                Ask →
-              </button>
-            </form>
-          )}
-        </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleMic}
+              disabled={busy}
+              title={listening ? "Listening..." : "Speak Aloud"}
+              aria-label={listening ? "Listening..." : "Speak Aloud"}
+              className={`inline-flex items-center justify-center rounded-[3px] border px-2.5 transition cursor-pointer ${
+                listening
+                  ? "border-oxblood-border bg-oxblood/25 text-oxblood-border"
+                  : "border-gold/35 bg-[#141210]/94 text-gold hover:border-gold-bright hover:text-gold-bright"
+              }`}
+            >
+              {listening ? (
+                <MicOff className="h-4 w-4" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
+            </button>
+
+            <button
+              id="ask-submit-btn"
+              type="submit"
+              disabled={busy || !question.trim()}
+              className="rounded-[3px] border border-gold-bright/80 bg-gold px-4 py-1.5 font-mono text-xs font-bold tracking-[0.14em] text-obsidian uppercase hover:bg-gold-bright disabled:opacity-45 cursor-pointer"
+            >
+              Ask
+            </button>
+          </form>
+        </>
       )}
     </div>
   );

@@ -16,6 +16,12 @@ from google.auth.exceptions import DefaultCredentialsError
 from google.genai.errors import APIError
 
 from app.case_director import CaseValidationError, generate_case, generate_case_with_stats
+from app.tutorial_case import (
+    build_tutorial_case_truth,
+    get_tutorial_confront_override,
+    get_tutorial_probes,
+    is_tutorial_case_id,
+)
 from app.confrontation import (
     compute_suspect_composure,
     evaluate_confrontation,
@@ -42,6 +48,8 @@ from app.models import (
 from app.portrait_service import (
     generate_and_cache_idle_video,
     get_cached_idle_video,
+    get_or_generate_evidence_photo,
+    get_or_generate_observation_photo,
     get_or_generate_portrait,
 )
 from app.schemas import (
@@ -115,6 +123,46 @@ def _schedule_idle_video_prewarm(
                     suspect.role,
                     suspect.public_bio,
                     suspect.avatar_archetype,
+                    case_truth.setting,
+                )
+            except Exception:
+                pass
+
+    task = asyncio.create_task(_worker())
+    _portrait_prewarm_tasks.add(task)
+    task.add_done_callback(_portrait_prewarm_tasks.discard)
+
+
+def _schedule_evidence_photo_prewarm(
+    store: Any,
+    case_id: str,
+    case_truth: CaseTruth,
+    evidence_ids: list[str],
+) -> None:
+    """Warm live unique crime-scene exhibit photos asynchronously without blocking handlers."""
+    if not isinstance(store, FirestoreStore) or not evidence_ids:
+        return
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    ev_map = {e.id: e for e in case_truth.evidence}
+
+    async def _worker() -> None:
+        for eid in evidence_ids:
+            ev = ev_map.get(eid)
+            if ev is None:
+                continue
+            try:
+                await asyncio.to_thread(
+                    get_or_generate_evidence_photo,
+                    case_id,
+                    ev.id,
+                    ev.title,
+                    ev.description,
+                    ev.found_at,
+                    ev.category,
                     case_truth.setting,
                 )
             except Exception:
@@ -485,7 +533,65 @@ async def create_case(payload: Optional[CreateCaseRequest] = None) -> PublicCase
         [s.id for s in pub.suspects],
         include_shaken=False,
     )
+    _schedule_evidence_photo_prewarm(
+        store,
+        case_id,
+        case_truth,
+        [e.id for e in pub.evidence],
+    )
     return pub
+
+
+@app.post(
+    "/cases/tutorial",
+    response_model=PublicCaseView,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_tutorial_case(
+    payload: Optional[CreateCaseRequest] = None,
+) -> PublicCaseView:
+    """Create a fresh 2-suspect guided tutorial case in Firestore with 0s generation wait."""
+    detective_name = (
+        (payload.detective_name or "").strip() if payload else ""
+    ) or "Detective"
+    store = get_store()
+    case_truth = build_tutorial_case_truth()
+    case_id = f"tutorial_{uuid.uuid4().hex[:6]}"
+    model_used = get_case_director_model()
+
+    try:
+        save_kwargs: dict[str, Any] = {}
+        if _supports_kwarg(store.save_case, "repair_attempts_used"):
+            save_kwargs["repair_attempts_used"] = 0
+        await asyncio.to_thread(
+            store.save_case,
+            case_id,
+            case_truth,
+            model_used,
+            detective_name,
+            12,
+            **save_kwargs,
+        )
+    except DefaultCredentialsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Firestore ADC credentials missing: {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Failed to persist tutorial case to Firestore: {exc}",
+        ) from exc
+
+    return to_public_case_view(
+        case_id,
+        case_truth,
+        detective_name=detective_name,
+        generation_ms=12,
+        closed=False,
+        case_model=model_used,
+        repair_attempts_used=0,
+    )
 
 
 @app.get("/cases/{case_id}", response_model=CaseSessionView)
@@ -547,6 +653,12 @@ async def get_case_session(case_id: str) -> CaseSessionView:
         case_truth,
         list(unlocked_suspect_set),
         include_shaken=False,
+    )
+    _schedule_evidence_photo_prewarm(
+        store,
+        case_id,
+        case_truth,
+        list(unlocked_set),
     )
 
     return CaseSessionView(
@@ -627,9 +739,12 @@ async def get_suspect_probes(case_id: str, suspect_id: str) -> TacticalProbesRes
         repair_attempts_used=int(meta.get("repair_attempts_used") or 0),
     )
     public_suspect = next(s for s in case_view.suspects if s.id == suspect_id)
-    demeanor_tell, probes = await asyncio.to_thread(
-        generate_tactical_probes, case_view, public_suspect, turn_views
-    )
+    if is_tutorial_case_id(case_id):
+        demeanor_tell, probes = get_tutorial_probes(suspect_truth, turn_views)
+    else:
+        demeanor_tell, probes = await asyncio.to_thread(
+            generate_tactical_probes, case_view, public_suspect, turn_views
+        )
 
     return TacticalProbesResponse(
         case_id=case_id,
@@ -797,6 +912,137 @@ async def get_suspect_idle_video_endpoint(
 
     _schedule_idle_video_prewarm(store, case_id, case_truth, [suspect.id])
     return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content={"status": "warming"})
+
+
+@app.get("/cases/{case_id}/evidence/{evidence_id}/photo")
+async def get_evidence_photo_endpoint(
+    case_id: str,
+    evidence_id: str,
+) -> Response:
+    """Generate or return a cached crime-scene photograph for an unlocked exhibit."""
+    store = get_store()
+    try:
+        case_truth, meta = await asyncio.to_thread(_load_case_and_meta, store, case_id)
+    except CaseNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Failed to load case from Firestore: {exc}",
+        ) from exc
+
+    ev = next((e for e in case_truth.evidence if e.id == evidence_id), None)
+    if ev is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Evidence '{evidence_id}' not found in case '{case_id}'.",
+        )
+
+    unlocked_set = _unlocked_set(case_truth, meta)
+    if ev.id not in unlocked_set:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Evidence '{ev.title}' is still sealed.",
+        )
+
+    try:
+        mime_type, img_bytes = await asyncio.to_thread(
+            get_or_generate_evidence_photo,
+            case_id,
+            ev.id,
+            ev.title,
+            ev.description,
+            ev.found_at,
+            ev.category,
+            case_truth.setting,
+        )
+    except APIError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gemini image API error: {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Evidence photo unavailable: {exc}",
+        ) from exc
+
+    return Response(
+        content=img_bytes,
+        media_type=mime_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/cases/{case_id}/suspects/{suspect_id}/observation-photo")
+async def get_suspect_observation_photo_endpoint(
+    case_id: str,
+    suspect_id: str,
+    cue: str = "",
+) -> Response:
+    """Generate or return a cached macro close-up photo for an observed behavioral cue."""
+    clean_cue = cue.strip()
+    if not clean_cue:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Query parameter 'cue' must be non-empty.",
+        )
+
+    store = get_store()
+    try:
+        case_truth, meta = await asyncio.to_thread(_load_case_and_meta, store, case_id)
+    except CaseNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Failed to load case from Firestore: {exc}",
+        ) from exc
+
+    suspect = next((s for s in case_truth.suspects if s.id == suspect_id), None)
+    if suspect is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Suspect '{suspect_id}' not found in case '{case_id}'.",
+        )
+
+    unlocked_suspect_set = _unlocked_suspect_set(case_truth, meta)
+    if suspect.id not in unlocked_suspect_set:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Suspect '{suspect.name}' has not entered the interrogation room yet.",
+        )
+
+    try:
+        mime_type, img_bytes = await asyncio.to_thread(
+            get_or_generate_observation_photo,
+            case_id,
+            suspect.id,
+            clean_cue,
+            suspect.role,
+            suspect.avatar_archetype,
+            case_truth.setting,
+        )
+    except APIError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Gemini image API error: {exc}",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Observation photo unavailable: {exc}",
+        ) from exc
+
+    return Response(
+        content=img_bytes,
+        media_type=mime_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.post(
@@ -1016,6 +1262,11 @@ async def ask_suspect_endpoint(
     patience_pips = int(getattr(thread_state, "patience_pips", 2))
     lawyered_up = bool(getattr(thread_state, "lawyered_up", False))
 
+    if newly_unlocked_items:
+        _schedule_evidence_photo_prewarm(
+            store, case_id, case_truth, [ev.id for ev in newly_unlocked_items]
+        )
+
     return AskResponse(
         case_id=case_id,
         suspect_id=suspect.id,
@@ -1157,12 +1408,21 @@ async def confront_suspect_endpoint(
             ) from exc
 
         try:
-            cracked, confidence, target_lie = await asyncio.to_thread(
-                evaluate_confrontation,
-                suspect,
-                evidence,
-                verified_quote,
+            tut_override = (
+                get_tutorial_confront_override(suspect, evidence, verified_quote)
+                if is_tutorial_case_id(case_id)
+                else None
             )
+            if tut_override is not None:
+                cracked, confidence, target_lie, tut_reply = tut_override
+            else:
+                tut_reply = None
+                cracked, confidence, target_lie = await asyncio.to_thread(
+                    evaluate_confrontation,
+                    suspect,
+                    evidence,
+                    verified_quote,
+                )
             current_pips = int(getattr(thread_state, "patience_pips", 2))
             if cracked:
                 new_pips = current_pips
@@ -1179,7 +1439,14 @@ async def confront_suspect_endpoint(
                 visual_tell = "lawyered_up" if new_lawyered else "defensive_glare"
                 trap_type = "contradiction"
 
-            if new_lawyered:
+            if tut_reply is not None:
+                interaction_id = thread_state.last_interaction_id or f"tut_{uuid.uuid4().hex[:8]}"
+                reply = tut_reply
+                updated_lies = list(thread_state.revealed_lie_ids)
+                if target_lie and target_lie.id not in updated_lies:
+                    updated_lies.append(target_lie.id)
+                updated_secret_revealed = bool(thread_state.secret_revealed or not suspect.is_guilty)
+            elif new_lawyered:
                 (
                     interaction_id,
                     reply,
@@ -1337,6 +1604,11 @@ async def confront_suspect_endpoint(
         secret_revealed=updated_secret_revealed,
     )
 
+    if newly_unlocked_items:
+        _schedule_evidence_photo_prewarm(
+            store, case_id, case_truth, [ev.id for ev in newly_unlocked_items]
+        )
+
     return ConfrontResponse(
         case_id=case_id,
         suspect_id=suspect.id,
@@ -1487,7 +1759,10 @@ def _build_probes_for_suspect(
         repair_attempts_used=int(meta.get("repair_attempts_used") or 0),
     )
     public_suspect = next(s for s in case_view.suspects if s.id == suspect_id)
-    demeanor_tell, probes = generate_tactical_probes(case_view, public_suspect, turn_views)
+    if is_tutorial_case_id(case_id):
+        demeanor_tell, probes = get_tutorial_probes(suspect_truth, turn_views)
+    else:
+        demeanor_tell, probes = generate_tactical_probes(case_view, public_suspect, turn_views)
     return TacticalProbesResponse(
         case_id=case_id,
         suspect_id=suspect_id,
@@ -1709,6 +1984,10 @@ async def ask_suspect_stream_endpoint(
             revealed_lie_ids=thread_state.revealed_lie_ids,
             secret_revealed=thread_state.secret_revealed,
         )
+        if newly_unlocked_items:
+            _schedule_evidence_photo_prewarm(
+                store, case_id, case_truth, [ev.id for ev in newly_unlocked_items]
+            )
         ask_resp = AskResponse(
             case_id=case_id,
             suspect_id=suspect.id,
@@ -1870,12 +2149,21 @@ async def confront_suspect_stream_endpoint(
                     turns,
                     suspect.opening_statement or suspect.alibi,
                 )
-                cracked, confidence, target_lie = await asyncio.to_thread(
-                    evaluate_confrontation,
-                    suspect,
-                    evidence,
-                    verified_quote,
+                tut_override = (
+                    get_tutorial_confront_override(suspect, evidence, verified_quote)
+                    if is_tutorial_case_id(case_id)
+                    else None
                 )
+                if tut_override is not None:
+                    cracked, confidence, target_lie, tut_reply = tut_override
+                else:
+                    tut_reply = None
+                    cracked, confidence, target_lie = await asyncio.to_thread(
+                        evaluate_confrontation,
+                        suspect,
+                        evidence,
+                        verified_quote,
+                    )
                 current_pips = int(getattr(thread_state, "patience_pips", 2))
                 if cracked:
                     new_pips = current_pips
@@ -1905,41 +2193,50 @@ async def confront_suspect_stream_endpoint(
                     },
                 )
 
-                queue: asyncio.Queue[Optional[str]] = asyncio.Queue()
+                if tut_reply is not None:
+                    yield _sse_frame("delta", {"text": tut_reply})
+                    interaction_id = thread_state.last_interaction_id or f"tut_{uuid.uuid4().hex[:8]}"
+                    reply = tut_reply
+                    updated_lies = list(thread_state.revealed_lie_ids)
+                    if target_lie and target_lie.id not in updated_lies:
+                        updated_lies.append(target_lie.id)
+                    updated_secret_revealed = bool(thread_state.secret_revealed or not suspect.is_guilty)
+                else:
+                    queue: asyncio.Queue[Optional[str]] = asyncio.Queue()
 
-                def _run_stream():
-                    try:
-                        return confront_suspect_stream(
-                            case_truth=case_truth,
-                            suspect=suspect,
-                            thread=thread_state,
-                            pinned_quote=verified_quote,
-                            evidence=evidence,
-                            cracked=cracked,
-                            target_lie=target_lie,
-                            on_delta=lambda chunk: loop.call_soon_threadsafe(
-                                queue.put_nowait, chunk
-                            ),
-                            detective_name=detective_name,
-                            lawyered_up_now=new_lawyered,
-                            unlocked_suspect_ids=unlocked_suspect_set,
-                        )
-                    finally:
-                        loop.call_soon_threadsafe(queue.put_nowait, None)
+                    def _run_stream():
+                        try:
+                            return confront_suspect_stream(
+                                case_truth=case_truth,
+                                suspect=suspect,
+                                thread=thread_state,
+                                pinned_quote=verified_quote,
+                                evidence=evidence,
+                                cracked=cracked,
+                                target_lie=target_lie,
+                                on_delta=lambda chunk: loop.call_soon_threadsafe(
+                                    queue.put_nowait, chunk
+                                ),
+                                detective_name=detective_name,
+                                lawyered_up_now=new_lawyered,
+                                unlocked_suspect_ids=unlocked_suspect_set,
+                            )
+                        finally:
+                            loop.call_soon_threadsafe(queue.put_nowait, None)
 
-                stream_task = asyncio.create_task(asyncio.to_thread(_run_stream))
-                while True:
-                    chunk = await queue.get()
-                    if chunk is None:
-                        break
-                    yield _sse_frame("delta", {"text": chunk})
+                    stream_task = asyncio.create_task(asyncio.to_thread(_run_stream))
+                    while True:
+                        chunk = await queue.get()
+                        if chunk is None:
+                            break
+                        yield _sse_frame("delta", {"text": chunk})
 
-                (
-                    interaction_id,
-                    reply,
-                    updated_lies,
-                    updated_secret_revealed,
-                ) = await stream_task
+                    (
+                        interaction_id,
+                        reply,
+                        updated_lies,
+                        updated_secret_revealed,
+                    ) = await stream_task
 
                 commit_kwargs: dict[str, Any] = {
                     "entry_type": "confront",
@@ -2048,6 +2345,10 @@ async def confront_suspect_stream_endpoint(
             revealed_lie_ids=updated_lies,
             secret_revealed=updated_secret_revealed,
         )
+        if newly_unlocked_items:
+            _schedule_evidence_photo_prewarm(
+                store, case_id, case_truth, [ev.id for ev in newly_unlocked_items]
+            )
         confront_resp = ConfrontResponse(
             case_id=case_id,
             suspect_id=suspect.id,

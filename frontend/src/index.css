@@ -5,6 +5,7 @@
   --font-serif: "Newsreader", Georgia, "Palatino Linotype", serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-hand: "Caveat", cursive;
 
   --color-obsidian: #07080b;
   --color-charcoal: #111318;
@@ -84,13 +85,132 @@
     0 0 36px rgba(0, 0, 0, 0.85);
 }
 
+.font-hand {
+  font-family: var(--font-hand);
+}
+
 .polaroid-card {
-  background: linear-gradient(180deg, #f7f2e7 0%, #ebe2cf 100%);
-  border: 1px solid #cabda2;
+  background-color: #e6d7bb;
+  background-image:
+    radial-gradient(circle at 90% 92%, rgba(112, 74, 34, 0.24) 0%, transparent 46%),
+    radial-gradient(circle at 8% 12%, rgba(96, 66, 32, 0.16) 0%, transparent 40%),
+    linear-gradient(
+      175deg,
+      rgba(239, 227, 202, 0.8) 0%,
+      rgba(224, 206, 173, 0.83) 58%,
+      rgba(208, 186, 147, 0.87) 100%
+    ),
+    url("./assets/noir/textures/worn-parchment.jpg");
+  background-size: cover;
+  background-position: center;
+  border: 1px solid #ae946c;
   box-shadow:
-    0 14px 28px rgba(0, 0, 0, 0.72),
-    0 2px 6px rgba(0, 0, 0, 0.5);
+    inset 0 0 22px rgba(78, 52, 20, 0.26),
+    inset 0 1px 0 rgba(255, 248, 230, 0.42),
+    0 14px 28px rgba(0, 0, 0, 0.74),
+    0 2px 6px rgba(0, 0, 0, 0.52);
   color: var(--color-ink);
+}
+
+.parchment-dossier {
+  background-color: #e3d3b4;
+  background-image:
+    radial-gradient(circle at 14% 10%, rgba(255, 250, 238, 0.24), transparent 48%),
+    radial-gradient(circle at 88% 86%, rgba(108, 70, 30, 0.2) 0%, transparent 44%),
+    linear-gradient(
+      175deg,
+      rgba(239, 227, 202, 0.8) 0%,
+      rgba(224, 206, 173, 0.83) 58%,
+      rgba(208, 186, 147, 0.87) 100%
+    ),
+    url("./assets/noir/textures/worn-parchment.jpg");
+  background-size: cover;
+  background-position: center;
+  border: 1px solid #ac926a;
+  color: var(--color-ink);
+  box-shadow:
+    inset 0 0 30px rgba(80, 54, 22, 0.24),
+    inset 0 1px 0 rgba(255, 249, 232, 0.35),
+    0 16px 38px rgba(0, 0, 0, 0.58);
+}
+
+.leather-clipboard-frame,
+.leather-binder-frame {
+  background-color: #160e08;
+  background-image:
+    linear-gradient(165deg, rgba(28, 18, 11, 0.74) 0%, rgba(15, 10, 7, 0.86) 100%),
+    url("./assets/noir/textures/scuffed-leather.jpg");
+  background-size: cover;
+  background-position: center;
+  border: 1px solid #4a321d;
+  box-shadow:
+    inset 0 0 0 3px #180f08,
+    inset 0 0 0 4px rgba(200, 155, 60, 0.28),
+    0 28px 68px rgba(0, 0, 0, 0.94);
+}
+
+.torn-note-slip {
+  background-color: #ebd9a0;
+  background-image:
+    linear-gradient(135deg, rgba(255, 250, 230, 0.35) 0%, rgba(218, 192, 130, 0.35) 100%),
+    url("./assets/noir/textures/worn-parchment.jpg");
+  background-size: cover;
+  border: 1px solid #b59960;
+  color: #24190c;
+  box-shadow:
+    inset 0 0 14px rgba(104, 70, 28, 0.18),
+    0 6px 14px rgba(0, 0, 0, 0.38);
+}
+
+.lined-note-pad {
+  background-color: #ece0c4;
+  background-image:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 27px,
+      rgba(96, 74, 44, 0.22) 28px
+    ),
+    linear-gradient(175deg, rgba(244, 234, 212, 0.88), rgba(226, 208, 174, 0.92)),
+    url("./assets/noir/textures/worn-parchment.jpg");
+  background-size: auto, cover, cover;
+  border: 1px solid #b39b70;
+  color: #1f160c;
+  box-shadow:
+    inset 0 0 18px rgba(84, 58, 24, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.coffee-ring-stain {
+  pointer-events: none;
+  border-radius: 9999px;
+  background:
+    radial-gradient(
+      circle,
+      transparent 55%,
+      rgba(96, 56, 20, 0.14) 58%,
+      rgba(82, 46, 16, 0.22) 61%,
+      rgba(96, 56, 20, 0.08) 65%,
+      transparent 69%
+    ),
+    radial-gradient(
+      circle at 46% 52%,
+      transparent 60%,
+      rgba(104, 62, 22, 0.12) 63%,
+      transparent 67%
+    );
+}
+
+.noir-tape-strip {
+  background: linear-gradient(
+    90deg,
+    rgba(214, 188, 132, 0.72),
+    rgba(228, 205, 154, 0.88),
+    rgba(208, 180, 124, 0.72)
+  );
+  border-left: 1px dashed rgba(120, 95, 52, 0.38);
+  border-right: 1px dashed rgba(120, 95, 52, 0.38);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 
 .manila-folder-cover {
@@ -116,17 +236,6 @@
     radial-gradient(circle at 20% 20%, rgba(255, 250, 236, 0.25), transparent 55%),
     linear-gradient(270deg, #cdb080 0%, #d8be90 88%, #b99968 100%);
   box-shadow: inset 18px 0 28px rgba(58, 39, 14, 0.22);
-}
-
-.parchment-dossier {
-  background:
-    radial-gradient(circle at 18% 12%, rgba(255, 252, 244, 0.35), transparent 52%),
-    linear-gradient(175deg, #eee5cf 0%, #e4d6b7 62%, #d8c6a1 100%);
-  border: 1px solid var(--color-paper-border);
-  color: var(--color-ink);
-  box-shadow:
-    inset 0 0 28px rgba(92, 72, 42, 0.14),
-    0 16px 38px rgba(0, 0, 0, 0.55);
 }
 
 .oxblood-pin-highlight {

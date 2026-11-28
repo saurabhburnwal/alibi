@@ -18,8 +18,8 @@ import type {
 import {
   NOIR_ASSETS,
   getArchetypeFallbackSrc,
-  getEvidenceArtifactImage,
 } from "../lib/portraits";
+import { EvidenceThumbnail } from "./EvidenceThumbnail";
 import { findMentionedSuspectNames } from "../lib/sentences";
 
 type StringFilter = "all" | "contradictions" | "leads";
@@ -522,8 +522,7 @@ export function InvestigationBoardModal({
 
               {/* Bottom Band: Evidence Polaroids */}
               <div className="relative z-20 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                {caseData.evidence.map((ev) => {
-                  const art = getEvidenceArtifactImage(ev.category);
+                {caseData.evidence.map((ev, idx) => {
                   const isProved = provedEvidenceSet.has(ev.id);
                   const isPaired = selectedEvidenceId === ev.id;
                   return (
@@ -533,10 +532,14 @@ export function InvestigationBoardModal({
                       onClick={() =>
                         setFocusedNode({ type: "evidence", item: ev })
                       }
-                      className={`polaroid-card flex cursor-pointer flex-col justify-between p-2.5 ${
+                      className={`polaroid-card relative flex cursor-pointer flex-col justify-between p-2.5 ${
                         isPaired ? "ring-2 ring-oxblood" : ""
                       }`}
                     >
+                      <span
+                        aria-hidden="true"
+                        className="noir-tape-strip pointer-events-none absolute -top-1.5 right-4 z-30 h-3 w-11 -rotate-3"
+                      />
                       <div>
                         <div className="mb-1 flex items-center justify-between gap-1">
                           <Pin className="h-3.5 w-3.5 text-gold-dim" />
@@ -548,11 +551,10 @@ export function InvestigationBoardModal({
                           )}
                         </div>
                         <div className="relative h-14 overflow-hidden border border-paper-border bg-obsidian">
-                          <img
-                            src={art.src}
-                            alt={ev.title}
-                            style={{ objectPosition: art.objectPosition, filter: art.filter }}
-                            className="h-full w-full object-cover"
+                          <EvidenceThumbnail
+                            caseId={caseData.case_id}
+                            evidence={ev}
+                            index={idx}
                           />
                         </div>
                         <h5 className="mt-1.5 line-clamp-1 font-serif text-sm font-bold text-ink">

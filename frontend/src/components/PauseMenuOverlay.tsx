@@ -7,13 +7,16 @@ interface PauseMenuOverlayProps {
   caseData: PublicCaseView;
   caseGenMs: number | null;
   roundElapsedMs: number;
+  musicOn: boolean;
   ambienceOn: boolean;
   voiceEnabled: boolean;
   sfxMuted: boolean;
+  onToggleMusic: () => void;
   onToggleAmbience: () => void;
   onToggleVoice: () => void;
   onToggleSfx: () => void;
   onReplayIntro: () => void;
+  onStartTutorial: () => void;
   onMainMenu: () => void;
   onClose: () => void;
 }
@@ -28,13 +31,16 @@ export function PauseMenuOverlay({
   caseData,
   caseGenMs,
   roundElapsedMs,
+  musicOn,
   ambienceOn,
   voiceEnabled,
   sfxMuted,
+  onToggleMusic,
   onToggleAmbience,
   onToggleVoice,
   onToggleSfx,
   onReplayIntro,
+  onStartTutorial,
   onMainMenu,
   onClose,
 }: PauseMenuOverlayProps) {
@@ -85,11 +91,31 @@ export function PauseMenuOverlay({
                     type="button"
                     onClick={() => {
                       onClose();
+                      onStartTutorial();
+                    }}
+                    className="font-serif text-xl font-bold text-emerald-300 transition hover:translate-x-2 hover:text-white cursor-pointer"
+                  >
+                    ▸ Guided Tutorial (2 Suspects)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
                       onReplayIntro();
                     }}
                     className="font-serif text-xl text-parchment transition hover:translate-x-2 hover:text-gold-bright cursor-pointer"
                   >
                     ▸ Replay Scene Intro
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleMusic}
+                    className="font-serif text-xl text-parchment transition hover:translate-x-2 hover:text-gold-bright cursor-pointer"
+                  >
+                    ▸ Noir Jazz Score (Lyria):{" "}
+                    <span className="font-mono text-sm text-gold uppercase">
+                      {musicOn ? "ON" : "OFF"}
+                    </span>
                   </button>
                   <button
                     type="button"

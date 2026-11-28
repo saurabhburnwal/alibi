@@ -254,3 +254,59 @@ def test_idle_video_prompt_and_endpoint(tmp_path) -> None:
         assert r_hit.status_code == 200
         assert r_hit.headers["content-type"] == "video/mp4"
         assert r_hit.content.startswith(b"\x00\x00\x00\x18ftypmp42")
+
+
+def test_evidence_and_observation_photo_endpoints(tmp_path) -> None:
+    case_truth = _make_sample_case()
+    fake_store = SimpleNamespace(
+        get_case_metadata_and_truth=lambda cid: (
+            case_truth,
+            {
+                "detective_name": "Cat",
+                "closed": False,
+                "unlocked_evidence_ids": ["ev_1", "ev_2"],
+                "unlocked_suspect_ids": ["suspect_1"],
+            },
+        )
+    )
+
+    mock_part = SimpleNamespace(
+        inline_data=SimpleNamespace(mime_type="image/jpeg", data=b"\xff\xd8\xff\xe0MOCKIMG")
+    )
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = SimpleNamespace(parts=[mock_part])
+
+    with (
+        patch.object(main, "get_store", return_value=fake_store),
+        patch.object(portrait_service, "get_client", return_value=mock_client),
+        patch.object(portrait_service, "_PORTRAIT_CACHE_DIR", tmp_path),
+    ):
+        portrait_service._memory_cache.clear()
+        client = TestClient(main.app)
+
+        # Evidence endpoint: unlocked caches cleanly, locked blocked (400)
+        r_ev1 = client.get("/cases/case_abc/evidence/ev_1/photo")
+        r_ev1_cached = client.get("/cases/case_abc/evidence/ev_1/photo")
+        assert r_ev1.status_code == 200
+        assert r_ev1.content == b"\xff\xd8\xff\xe0MOCKIMG"
+        assert r_ev1_cached.status_code == 200
+        assert mock_client.models.generate_content.call_count == 1
+        assert client.get("/cases/case_abc/evidence/ev_3/photo").status_code == 400
+
+        # Observation endpoint: empty cue 400, locked suspect 400, unlocked caches cleanly
+        assert client.get("/cases/case_abc/suspects/suspect_1/observation-photo").status_code == 400
+        assert (
+            client.get(
+                "/cases/case_abc/suspects/suspect_2/observation-photo?cue=Fidgeting+with+velvet+button"
+            ).status_code
+            == 400
+        )
+        r_obs1 = client.get(
+            "/cases/case_abc/suspects/suspect_1/observation-photo?cue=Fidgeting+with+velvet+button"
+        )
+        r_obs2 = client.get(
+            "/cases/case_abc/suspects/suspect_1/observation-photo?cue=Fidgeting+with+velvet+button"
+        )
+        assert r_obs1.status_code == 200
+        assert r_obs2.status_code == 200
+        assert mock_client.models.generate_content.call_count == 2

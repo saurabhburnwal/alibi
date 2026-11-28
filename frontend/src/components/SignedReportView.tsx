@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from "motion/react";
-import { Award, RotateCcw } from "lucide-react";
+import { Award, RotateCcw, X } from "lucide-react";
 import type { AccuseResponse } from "../types/api";
 import { NOIR_ASSETS } from "../lib/portraits";
 
@@ -29,7 +29,7 @@ export function SignedReportView({
   const reducedMotion = useReducedMotion();
 
   return (
-    <main className="relative min-h-screen bg-obsidian px-4 py-8 text-parchment sm:px-8">
+    <main className="relative min-h-screen bg-obsidian px-4 py-8 pb-12 text-parchment sm:px-8 md:h-dvh md:overflow-y-auto">
       <div className="pointer-events-none fixed inset-0">
         <img
           src={NOIR_ASSETS.investigationBoard}
@@ -49,9 +49,20 @@ export function SignedReportView({
           <span className="rounded-[2px] border border-paper-border bg-paper-dark px-3 py-1 font-mono text-xs font-bold text-ink-muted uppercase">
             SIGNED REPORT • FILE #{report.case_id.toUpperCase()}
           </span>
-          <span className="rounded-[2px] bg-oxblood px-3.5 py-1 font-mono text-xs font-bold tracking-wider text-white uppercase">
-            {report.verdict_banner}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-[2px] bg-oxblood px-3.5 py-1 font-mono text-xs font-bold tracking-wider text-white uppercase">
+              {report.verdict_banner}
+            </span>
+            <button
+              type="button"
+              onClick={onPlayAgain}
+              aria-label="Close report and return to main menu"
+              className="inline-flex items-center gap-1.5 rounded-[2px] border border-paper-border bg-paper-dark px-3 py-1 font-mono text-xs font-bold text-ink uppercase transition-colors hover:border-oxblood hover:bg-oxblood hover:text-white cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+              Main Menu
+            </button>
+          </div>
         </div>
 
         <h1 className="mt-4 font-serif text-3xl font-bold text-ink sm:text-4xl">

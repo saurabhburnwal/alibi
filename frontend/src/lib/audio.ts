@@ -1,4 +1,11 @@
 import type { VisualTell } from "../types/api";
+import investigationLoopSrc from "../assets/noir/music/investigation_loop.mp3";
+import tensionLoopSrc from "../assets/noir/music/tension_loop.mp3";
+
+export type MusicMood = "investigation" | "tension";
+
+const BASE_MUSIC_VOLUME = 0.24;
+const DUCKED_MUSIC_VOLUME = 0.065;
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -10,8 +17,16 @@ class SoundEngine {
     master: GainNode;
   } | null = null;
 
+  private tracks: Record<MusicMood, HTMLAudioElement> | null = null;
+  private musicMood: MusicMood = "investigation";
+  private voiceDucked = false;
+  private fadeTimer: number | null = null;
+  private fallbackMusicTimer: number | null = null;
+  private usingProceduralFallback = false;
+
   public muted = localStorage.getItem("alibi_sfx_muted") === "1";
   public ambienceOn = localStorage.getItem("alibi_ambience_on") !== "0";
+  public musicOn = localStorage.getItem("alibi_music_on") !== "0";
 
   private ensureCtx(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -29,15 +44,202 @@ class SoundEngine {
     return this.ctx;
   }
 
+  private ensureTracks(): Record<MusicMood, HTMLAudioElement> | null {
+    if (typeof window === "undefined" || typeof Audio === "undefined") {
+      return null;
+    }
+    if (!this.tracks) {
+      const inv = new Audio(investigationLoopSrc);
+      inv.loop = true;
+      inv.preload = "auto";
+      inv.volume = 0;
+
+      const ten = new Audio(tensionLoopSrc);
+      ten.loop = true;
+      ten.preload = "auto";
+      ten.volume = 0;
+
+      this.tracks = { investigation: inv, tension: ten };
+    }
+    return this.tracks;
+  }
+
+  private targetMusicVolume(): number {
+    if (!this.musicOn) return 0;
+    return this.voiceDucked ? DUCKED_MUSIC_VOLUME : BASE_MUSIC_VOLUME;
+  }
+
+  private scheduleVolumeCrossfade() {
+    if (typeof window === "undefined") return;
+    if (this.fadeTimer !== null) {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+    const tracks = this.tracks;
+    if (!tracks) return;
+
+    const targetActive = this.targetMusicVolume();
+    this.fadeTimer = window.setInterval(() => {
+      let settled = true;
+      (["investigation", "tension"] as MusicMood[]).forEach((mood) => {
+        const el = tracks[mood];
+        const goal = this.musicOn && this.musicMood === mood ? targetActive : 0;
+        const diff = goal - el.volume;
+        if (Math.abs(diff) <= 0.018) {
+          el.volume = goal;
+          if (goal === 0 && !el.paused && !this.musicOn) {
+            el.pause();
+          }
+        } else {
+          settled = false;
+          el.volume = Math.max(0, Math.min(1, el.volume + diff * 0.28));
+        }
+      });
+      if (settled && this.fadeTimer !== null) {
+        window.clearInterval(this.fadeTimer);
+        this.fadeTimer = null;
+      }
+    }, 45);
+  }
+
+  private startProceduralMusicFallback() {
+    if (this.fallbackMusicTimer !== null || typeof window === "undefined") return;
+    this.usingProceduralFallback = true;
+    let step = 0;
+    const invRoots = [146.83, 130.81, 116.54, 110.0]; // Dm9 -> Cm9 -> Bbmaj7 -> A7alt
+    const tenRoots = [146.83, 155.56, 138.59, 110.0]; // Dm -> Eb -> C#dim -> A7
+    this.fallbackMusicTimer = window.setInterval(() => {
+      if (!this.musicOn) return;
+      const ctx = this.ensureCtx();
+      if (!ctx) return;
+      const scale = this.musicMood === "tension" ? tenRoots : invRoots;
+      const root = scale[step % scale.length];
+      const volScale = this.voiceDucked ? 0.35 : 1.0;
+
+      // Warm upright bass pulse + smoky Rhodes minor triad
+      const playNote = (freq: number, dur: number, gainPeak: number, type: OscillatorType, delay = 0) => {
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(680, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(gainPeak * volScale, now + 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.03);
+      };
+
+      playNote(root * 0.5, 1.4, 0.055, "triangle", 0);
+      playNote(root * 0.75, 1.1, 0.04, "triangle", 0.9);
+      playNote(root * 1.2, 1.7, 0.024, "sine", 0.12);
+      playNote(root * 1.5, 1.7, 0.02, "sine", 0.16);
+      playNote(root * 1.8, 1.6, 0.016, "sine", 0.2);
+      step += 1;
+    }, 1850);
+  }
+
+  private stopProceduralMusicFallback() {
+    if (this.fallbackMusicTimer !== null && typeof window !== "undefined") {
+      window.clearInterval(this.fallbackMusicTimer);
+      this.fallbackMusicTimer = null;
+    }
+    this.usingProceduralFallback = false;
+  }
+
+  startMusic() {
+    if (!this.musicOn) return;
+    const tracks = this.ensureTracks();
+    if (!tracks) return;
+
+    const activeTrack = tracks[this.musicMood];
+    const otherMood: MusicMood =
+      this.musicMood === "investigation" ? "tension" : "investigation";
+    const otherTrack = tracks[otherMood];
+
+    const playPromise = activeTrack.play();
+    if (playPromise !== undefined) {
+      playPromise
+        .then(() => {
+          this.stopProceduralMusicFallback();
+          // Warm silent stem in sync so mood crossfades are instantaneous
+          if (otherTrack.paused) {
+            otherTrack.volume = 0;
+            otherTrack.play().catch(() => {});
+          }
+          this.scheduleVolumeCrossfade();
+        })
+        .catch((err: unknown) => {
+          const name = (err as { name?: string } | null)?.name || "";
+          // Autoplay blocked before first gesture: wait for unlockOnGesture()
+          if (name === "NotAllowedError") return;
+          this.startProceduralMusicFallback();
+        });
+    } else {
+      this.scheduleVolumeCrossfade();
+    }
+  }
+
+  stopMusic() {
+    this.stopProceduralMusicFallback();
+    if (!this.tracks) return;
+    this.scheduleVolumeCrossfade();
+  }
+
+  toggleMusic(): boolean {
+    this.musicOn = !this.musicOn;
+    localStorage.setItem("alibi_music_on", this.musicOn ? "1" : "0");
+    if (this.musicOn) {
+      this.startMusic();
+    } else {
+      this.stopMusic();
+    }
+    return this.musicOn;
+  }
+
+  setMusicMood(mood: MusicMood) {
+    if (this.musicMood === mood) return;
+    this.musicMood = mood;
+    if (!this.musicOn) return;
+    if (this.usingProceduralFallback) return;
+    const tracks = this.ensureTracks();
+    if (!tracks) return;
+    const nextTrack = tracks[mood];
+    if (nextTrack.paused) {
+      nextTrack.volume = 0;
+      nextTrack.play().catch(() => {});
+    }
+    this.scheduleVolumeCrossfade();
+  }
+
+  setVoiceDuck(ducked: boolean) {
+    if (this.voiceDucked === ducked) return;
+    this.voiceDucked = ducked;
+    if (this.tracks && this.musicOn) {
+      this.scheduleVolumeCrossfade();
+    }
+  }
+
   isAmbiencePlaying(): boolean {
     return Boolean(this.ambienceNodes && this.ctx && this.ctx.state === "running");
   }
 
   unlockOnGesture() {
     const ctx = this.ensureCtx();
-    if (!ctx) return;
-    if (this.ambienceOn && !this.ambienceNodes) {
+    if (ctx && this.ambienceOn && !this.ambienceNodes) {
       this.startAmbience();
+    }
+    if (this.musicOn) {
+      const activePaused = !this.tracks || this.tracks[this.musicMood].paused;
+      if (activePaused && !this.usingProceduralFallback) {
+        this.startMusic();
+      }
     }
   }
 
@@ -181,7 +383,6 @@ class SoundEngine {
     const ctx = this.ensureCtx();
     if (!ctx) return;
 
-    // 4-second looping warm pink/brown rain wash + subtle window droplet patters + LFO wind swell
     const sampleRate = ctx.sampleRate;
     const length = sampleRate * 4;
     const buffer = ctx.createBuffer(1, length, sampleRate);
@@ -220,7 +421,7 @@ class SoundEngine {
     const now = ctx.currentTime;
     const master = ctx.createGain();
     master.gain.setValueAtTime(0.001, now);
-    master.gain.linearRampToValueAtTime(0.13, now + 0.35);
+    master.gain.linearRampToValueAtTime(0.11, now + 0.35);
 
     source.connect(filter);
     filter.connect(master);
@@ -271,6 +472,7 @@ export function stopSuspectVoice() {
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
+  sfx.setVoiceDuck(false);
 }
 
 export async function playSuspectVoice(
@@ -283,6 +485,7 @@ export async function playSuspectVoice(
   const clean = String(text || "").trim();
   if (!clean) return;
 
+  sfx.setVoiceDuck(true);
   try {
     const resp = await fetch(`/cases/${caseId}/suspects/${suspectId}/tts`, {
       method: "POST",
@@ -297,16 +500,25 @@ export async function playSuspectVoice(
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     activeAudio = audio;
-    audio.onended = () => {
+    const restore = () => {
       URL.revokeObjectURL(url);
-      if (activeAudio === audio) activeAudio = null;
+      if (activeAudio === audio) {
+        activeAudio = null;
+        sfx.setVoiceDuck(false);
+      }
     };
+    audio.onended = restore;
+    audio.onerror = restore;
     await audio.play();
   } catch {
-    if ("speechSynthesis" in window) {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
       const utter = new SpeechSynthesisUtterance(clean);
       utter.rate = 0.98;
+      utter.onend = () => sfx.setVoiceDuck(false);
+      utter.onerror = () => sfx.setVoiceDuck(false);
       window.speechSynthesis.speak(utter);
+    } else {
+      sfx.setVoiceDuck(false);
     }
   }
 }

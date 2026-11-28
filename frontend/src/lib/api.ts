@@ -40,6 +40,20 @@ export async function createCase(payload: {
   return (await resp.json()) as PublicCaseView;
 }
 
+export async function createTutorialCase(payload?: {
+  detective_name?: string | null;
+}): Promise<PublicCaseView> {
+  const resp = await fetch("/cases/tutorial", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+  });
+  if (!resp.ok) {
+    throw new Error(await parseError(resp));
+  }
+  return (await resp.json()) as PublicCaseView;
+}
+
 export async function getCaseSession(caseId: string): Promise<CaseSessionView> {
   const resp = await fetch(`/cases/${caseId}`);
   if (!resp.ok) {

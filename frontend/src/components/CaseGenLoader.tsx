@@ -34,11 +34,18 @@ export function CaseGenLoader() {
         <img
           src={NOIR_ASSETS.gameScreen}
           alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-22 brightness-50"
+          className="absolute inset-0 h-full w-full object-cover opacity-58 brightness-92"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(circle at 50% 45%, rgba(20,16,12,0.28) 0%, rgba(6,7,10,0.78) 92%)",
+          }}
         />
         <div className="noir-grain absolute inset-0 opacity-[0.045]" />
 
-        <div className="relative z-10 max-w-xl text-center">
+        <div className="relative z-10 max-w-xl border border-gold/40 bg-[#15120f]/95 px-9 py-7 text-center shadow-2xl">
           <h2 className="font-serif text-4xl font-bold text-parchment">
             Assembling Homicide File
           </h2>

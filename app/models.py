@@ -19,6 +19,8 @@ MODEL_IDS: dict[str, str] = {
     "tts_fast": "gemini-3.8-flash-lite-tts",
     "image_fast": "gemini-3.1-flash-lite-image",
     "video_audio": "gemini-omni-1.2-flash",
+    "music_song": "lyria-3.5",
+    "music_loop": "lyria-3-clip-preview",
 }
 
 _PLACEHOLDER_KEY = "your_gemini_api_key_here"
@@ -50,9 +52,11 @@ def get_case_director_model() -> str:
         MODEL_IDS["tts_fast"],
         MODEL_IDS["image_fast"],
         MODEL_IDS["video_audio"],
+        MODEL_IDS["music_song"],
+        MODEL_IDS["music_loop"],
     ):
         raise ValueError(
-            "ALIBI_CASE_MODEL cannot be set to the Decisions, TTS, Image, or Video model."
+            "ALIBI_CASE_MODEL cannot be set to a Decisions, TTS, Image, Video, or Music model."
         )
     return resolved
 
@@ -82,6 +86,11 @@ def get_video_model() -> str:
     return MODEL_IDS["video_audio"]
 
 
+def get_music_model() -> str:
+    """Return the Lyria instrumental loop model ID for noir game soundtrack generation."""
+    return MODEL_IDS["music_loop"]
+
+
 def get_chief_inspector_model() -> str:
     """Resolve the deep frontier model ID used for post-accusation Chief Inspector reviews."""
     raw = os.getenv("ALIBI_CHIEF_MODEL", "").strip()
@@ -103,9 +112,11 @@ def get_chief_inspector_model() -> str:
         MODEL_IDS["tts_fast"],
         MODEL_IDS["image_fast"],
         MODEL_IDS["video_audio"],
+        MODEL_IDS["music_song"],
+        MODEL_IDS["music_loop"],
     ):
         raise ValueError(
-            "ALIBI_CHIEF_MODEL cannot be set to the Decisions, TTS, Image, or Video model."
+            "ALIBI_CHIEF_MODEL cannot be set to a Decisions, TTS, Image, Video, or Music model."
         )
     return resolved
 

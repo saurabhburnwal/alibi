@@ -41,12 +41,14 @@ STRICT STRUCTURAL & GAMEPLAY RULES:
 4. START TINY (5 to 6 evidence items total: 'ev_1'..'ev_6'):
    - Pick evidence.category from: 'weapon', 'access', 'forensic', 'digital', 'document', 'witness'.
    - EXACTLY 2 STARTER CLUES (initially_unlocked=true, unlocked_by_suspect_id=null):
-     * Clue 1: Contradicts recommended_first_suspect_id's personal lie (easy first win!).
-     * Clue 2: Physical scene clue OR Sealed Autopsy / Forensics Report (can be used to trap a guilty-knowledge slip!).
+     * Clue 1: Contradicts recommended_first_suspect_id's personal lie (easy first win! Make sure recommended_first_suspect_id's opening_statement explicitly states that exact personal lie so the player can pin Turn 0 right away).
+     * Clue 2: Physical scene clue OR Sealed Autopsy / Forensics Report (explicitly noting that the cause-of-death detail was sealed/withheld from suspects, ready to trap a guilty_knowledge slip!).
    - 3 to 4 LOCKED CRUCIAL CLUES (initially_unlocked=false):
      * Each sets unlocked_by_suspect_id to a valid suspect ID and a vivid 1-sentence discovery_note.
      * At least ONE locked clue MUST be a Witness Clue Drop on an innocent suspect (critical_clue_hint describing a vivid physical detail like "the knife lay blade-inward on the left counter") that contradicts one of the guilty suspect's lies!
-5. LINK INTEGRITY & LOW READING LOAD:
+5. COHESIVE NOIR WORLD-BUILDING & LINK INTEGRITY:
+   - Grounded realism: Every suspect's role, public_bio, alibi, secret, and every evidence item's found_at MUST belong naturally to the SAME physical venue (setting) with consistent room names and HH:MM timeline anchors. Give all 3 suspects distinct, realistic full names (no duplicate first or last names).
+   - Public crime_summary & timeline MUST NOT leak unreleased_method_detail—only the Sealed Autopsy/Forensics clue and the culprit's guilty_knowledge slip may mention that exact mechanism.
    - Whenever contradicts_suspect_id is set, contradicts_lie_id MUST be an exact lie.id owned by THAT SAME suspect. If contextual/red herring, set both to null.
    - EVERY lie owned by the guilty suspect MUST be contradicted by at least one evidence item.
    - hook_line <= 18 words; crime_summary & victim_background <= 22 words each; evidence.description <= 22 words.
@@ -313,11 +315,56 @@ def validate_case(
             errors.append(
                 "unreleased_method_detail must be non-empty for guilty-knowledge traps."
             )
+        else:
+            unreleased_norm = " ".join(case.unreleased_method_detail.lower().split())
+            public_blob = " ".join(
+                [
+                    case.crime_summary.lower(),
+                    case.hook_line.lower(),
+                    *(t.description.lower() for t in case.timeline),
+                ]
+            )
+            if len(unreleased_norm) >= 12 and unreleased_norm in public_blob:
+                errors.append(
+                    "Public crime_summary/timeline must NOT leak unreleased_method_detail verbatim."
+                )
+
         if guilty is not None and not any(
             lie.lie_type == "guilty_knowledge" for lie in guilty.lies
         ):
             errors.append(
                 f"Guilty suspect '{guilty.id}' must have at least one lie with lie_type='guilty_knowledge'."
+            )
+
+        # Distinct suspect names check (prevents ambiguous name-drop chair unlocks)
+        norm_names = [s.name.strip().lower() for s in case.suspects if s.name.strip()]
+        if len(set(norm_names)) != len(norm_names):
+            errors.append("Each suspect must have a distinct full name.")
+
+        # Full fixed-point solvability simulation: verify every chair & clue is reachable from Turn 0
+        reached_suspects = {s.id for s in case.suspects if s.initially_available}
+        reached_evidence = {e.id for e in case.evidence if e.initially_unlocked}
+        progressed = True
+        while progressed:
+            progressed = False
+            for s in case.suspects:
+                if s.id not in reached_suspects and (s.unlocked_by_suspect_id or "").strip() in reached_suspects:
+                    reached_suspects.add(s.id)
+                    progressed = True
+            for e in case.evidence:
+                if e.id not in reached_evidence and (e.unlocked_by_suspect_id or "").strip() in reached_suspects:
+                    reached_evidence.add(e.id)
+                    progressed = True
+
+        unreachable_s = [s.id for s in case.suspects if s.id not in reached_suspects]
+        if unreachable_s:
+            errors.append(
+                f"Unreachable suspect chair(s) from starter witness: {', '.join(unreachable_s)}."
+            )
+        unreachable_e = [e.id for e in case.evidence if e.id not in reached_evidence]
+        if unreachable_e:
+            errors.append(
+                f"Unreachable locked evidence item(s): {', '.join(unreachable_e)}."
             )
 
     return errors

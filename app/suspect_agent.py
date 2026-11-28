@@ -90,12 +90,34 @@ def build_suspect_system_instruction(
             for lie in suspect.lies
             if lie.lie_type == "guilty_knowledge" and lie.id not in revealed_set
         ]
-        if unrevealed_gk:
+        unrevealed_other = [
+            lie
+            for lie in suspect.lies
+            if lie.lie_type != "guilty_knowledge" and lie.id not in revealed_set
+        ]
+        if unrevealed_gk and thread.turn_number == 1:
             gk_claim = unrevealed_gk[0].claim
             guilty_slip_block = (
                 "\nDEFENSIVE SLIP-UP TO WEAVE IN:\n"
                 f'- Under pressure, blurt out this exact defensive thought as part of your spoken reply: "{gk_claim}"\n'
             )
+        elif unrevealed_other:
+            other_claim = unrevealed_other[0].claim
+            guilty_slip_block = (
+                "\nCOVER CLAIM TO DEFEND CLEARLY:\n"
+                f'- Firmly state or reiterate this specific claim in your spoken reply so your position is on the record: "{other_claim}"\n'
+            )
+        elif unrevealed_gk:
+            gk_claim = unrevealed_gk[0].claim
+            guilty_slip_block = (
+                "\nDEFENSIVE SLIP-UP TO WEAVE IN:\n"
+                f'- Under pressure, blurt out this exact defensive thought as part of your spoken reply: "{gk_claim}"\n'
+            )
+    elif not suspect.is_guilty and cover_claims and thread.turn_number == 0:
+        guilty_slip_block = (
+            "\nCOVER CLAIM TO MAINTAIN ON RECORD:\n"
+            f'- If relevant to the question, clearly stand by your cover claim: "{cover_claims[0]}"\n'
+        )
 
     handoff_block = ""
     locked_dependents = [

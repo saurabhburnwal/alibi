@@ -4,6 +4,7 @@ import {
   CloudRain,
   FileText,
   FolderOpen,
+  Music,
   RefreshCw,
   Volume2,
   VolumeX,
@@ -25,11 +26,14 @@ interface LandingDeskProps {
   loadingRecent: boolean;
   sfxMuted: boolean;
   ambienceOn: boolean;
+  musicOn: boolean;
   error: string | null;
   onToggleSfx: () => void;
   onToggleAmbience: () => void;
+  onToggleMusic: () => void;
   onRefreshRecent: () => void;
   onCreateCase: (detectiveName: string, theme: string) => void;
+  onStartTutorial: (detectiveName: string) => void;
   onOpenRecentCase: (caseId: string) => void;
 }
 
@@ -38,11 +42,14 @@ export function LandingDesk({
   loadingRecent,
   sfxMuted,
   ambienceOn,
+  musicOn,
   error,
   onToggleSfx,
   onToggleAmbience,
+  onToggleMusic,
   onRefreshRecent,
   onCreateCase,
+  onStartTutorial,
   onOpenRecentCase,
 }: LandingDeskProps) {
   const reducedMotion = useReducedMotion();
@@ -62,13 +69,13 @@ export function LandingDesk({
         <img
           src={NOIR_ASSETS.investigationBoard}
           alt=""
-          className="h-full w-full object-cover opacity-42 brightness-75 saturate-75"
+          className="h-full w-full object-cover opacity-65 brightness-95 saturate-85"
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              "linear-gradient(90deg, rgba(6,7,10,0.95) 0%, rgba(7,8,12,0.82) 48%, rgba(6,7,10,0.9) 100%)",
+              "linear-gradient(90deg, rgba(8,9,13,0.86) 0%, rgba(10,11,15,0.56) 52%, rgba(8,9,13,0.74) 100%)",
           }}
         />
         <div className="noir-grain absolute inset-0 opacity-[0.045]" />
@@ -101,6 +108,18 @@ export function LandingDesk({
 
           {/* Borderless Steam Vertical Menu Options */}
           <nav className="mt-9 flex flex-col items-start gap-3.5" aria-label="Main Menu">
+            <button
+              type="button"
+              id="start-tutorial-btn"
+              onClick={() => onStartTutorial(detectiveName.trim())}
+              className="group flex items-center gap-3 font-serif text-2xl font-bold text-emerald-300 transition hover:translate-x-2 hover:text-white cursor-pointer"
+            >
+              <span>▸ Guided Tutorial (2 Suspects)</span>
+              <span className="rounded-[2px] border border-emerald-400/70 bg-emerald-950/85 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.16em] text-emerald-300 uppercase">
+                Play &amp; Learn
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setSection("new")}
@@ -137,6 +156,22 @@ export function LandingDesk({
               ▸ Audio &amp; Ambience
             </button>
           </nav>
+
+          <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-xs font-bold tracking-wider uppercase">
+            <button
+              type="button"
+              id="landing-music-btn"
+              onClick={onToggleMusic}
+              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 transition cursor-pointer ${
+                musicOn
+                  ? "border-gold/60 bg-gold/15 text-gold-bright hover:bg-gold/25"
+                  : "border-white/20 bg-black/40 text-parchment/55 line-through hover:text-parchment"
+              }`}
+            >
+              <Music className="h-3.5 w-3.5" />
+              Noir Score: {musicOn ? "ON" : "OFF"}
+            </button>
+          </div>
 
           {error && (
             <div
@@ -322,6 +357,19 @@ export function LandingDesk({
                 Audio &amp; Ambience
               </h2>
               <div className="mt-6 space-y-4">
+                <button
+                  type="button"
+                  onClick={onToggleMusic}
+                  className="flex w-full items-center justify-between border border-paper-border bg-white/65 px-4 py-3.5 font-serif text-lg font-semibold text-ink hover:border-oxblood cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Music className="h-5 w-5 text-oxblood" />
+                    Noir Jazz Soundtrack (Lyria)
+                  </span>
+                  <span className="font-mono text-xs font-bold text-oxblood uppercase">
+                    {musicOn ? "ON" : "OFF"}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={onToggleAmbience}

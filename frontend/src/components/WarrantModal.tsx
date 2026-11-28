@@ -9,6 +9,11 @@ interface WarrantModalProps {
   portraitMap: Record<string, string>;
   defaultSuspectId: string | null;
   provenEvidenceIds: string[];
+  isTutorial?: boolean;
+  tutorialRecommendedSuspectId?: string;
+  tutorialRecommendedEvidenceIds?: string[];
+  tutorialAvoidEvidenceId?: string;
+  tutorialSuggestedTheory?: string;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -21,20 +26,35 @@ export function WarrantModal({
   portraitMap,
   defaultSuspectId,
   provenEvidenceIds,
+  isTutorial = false,
+  tutorialRecommendedSuspectId,
+  tutorialRecommendedEvidenceIds = [],
+  tutorialAvoidEvidenceId,
+  tutorialSuggestedTheory = "",
   busy,
   error,
   onClose,
   onSubmit,
 }: WarrantModalProps) {
   const [suspectId, setSuspectId] = useState(
-    defaultSuspectId || caseData.suspects[0]?.id || ""
+    (isTutorial && tutorialRecommendedSuspectId) ||
+      defaultSuspectId ||
+      caseData.suspects[0]?.id ||
+      ""
   );
-  const [selectedEvidence, setSelectedEvidence] = useState<string[]>(
-    provenEvidenceIds.filter((id) =>
+  const [selectedEvidence, setSelectedEvidence] = useState<string[]>(() => {
+    if (isTutorial && tutorialRecommendedEvidenceIds.length > 0) {
+      return tutorialRecommendedEvidenceIds.filter((id) =>
+        caseData.evidence.some((e) => e.id === id)
+      );
+    }
+    return provenEvidenceIds.filter((id) =>
       caseData.evidence.some((e) => e.id === id)
-    )
+    );
+  });
+  const [theory, setTheory] = useState(
+    isTutorial && tutorialSuggestedTheory ? tutorialSuggestedTheory : ""
   );
-  const [theory, setTheory] = useState("");
   const [signature, setSignature] = useState(caseData.detective_name || "Detective");
 
   if (!open) return null;
@@ -92,13 +112,17 @@ export function WarrantModal({
               {caseData.suspects.map((s, idx) => {
                 const thumbSrc =
                   portraitMap[s.id] || getArchetypeFallbackSrc(s, idx);
+                const isRecSuspect =
+                  isTutorial && s.id === tutorialRecommendedSuspectId;
                 return (
                   <label
                     key={s.id}
                     className={`flex cursor-pointer items-center gap-3.5 border p-2.5 transition ${
                       suspectId === s.id
                         ? "border-oxblood bg-white shadow-sm"
-                        : "border-paper-border bg-paper-dark/55 hover:bg-white/75"
+                        : isRecSuspect
+                          ? "border-emerald-600 bg-emerald-50/70"
+                          : "border-paper-border bg-paper-dark/55 hover:bg-white/75"
                     }`}
                   >
                     <input
@@ -114,11 +138,26 @@ export function WarrantModal({
                       style={{ objectPosition: "36% 24%" }}
                       className="h-11 w-11 border border-paper-border object-cover"
                     />
-                    <div>
-                      <strong className="font-serif text-lg text-ink">{s.name}</strong>{" "}
-                      <span className="font-mono text-xs text-ink-muted">
-                        — {s.role}
-                      </span>
+                    <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong className="font-serif text-lg text-ink">{s.name}</strong>{" "}
+                        <span className="font-mono text-xs text-ink-muted">
+                          — {s.role}
+                        </span>
+                      </div>
+                      {isTutorial && (
+                        <span
+                          className={`px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                            isRecSuspect
+                              ? "bg-emerald-700 text-white"
+                              : "bg-paper-dark text-ink-muted"
+                          }`}
+                        >
+                          {isRecSuspect
+                            ? "★ True Culprit"
+                            : "Innocent Witness (Cleared)"}
+                        </span>
+                      )}
                     </div>
                   </label>
                 );
@@ -134,6 +173,10 @@ export function WarrantModal({
               {caseData.evidence.map((ev) => {
                 const checked = selectedEvidence.includes(ev.id);
                 const isProven = provenEvidenceIds.includes(ev.id);
+                const isRecClue =
+                  isTutorial && tutorialRecommendedEvidenceIds.includes(ev.id);
+                const isAvoidClue =
+                  isTutorial && tutorialAvoidEvidenceId === ev.id;
                 return (
                   <label
                     key={ev.id}
@@ -157,7 +200,17 @@ export function WarrantModal({
                         <span className="font-mono text-xs text-ink-muted">
                           ({ev.found_at})
                         </span>
-                        {isProven && (
+                        {isRecClue && (
+                          <span className="bg-emerald-700 px-2 py-0.5 font-mono text-[10px] font-bold text-white uppercase">
+                            ★ Key Culprit Proof
+                          </span>
+                        )}
+                        {isAvoidClue && (
+                          <span className="bg-amber-800 px-2 py-0.5 font-mono text-[10px] font-bold text-white uppercase">
+                            Innocent Witness Clue (Leave Unchecked)
+                          </span>
+                        )}
+                        {isProven && !isTutorial && (
                           <span className="bg-oxblood px-2 py-0.5 font-mono text-[10px] font-bold text-white uppercase">
                             Contradiction Exposed
                           </span>
