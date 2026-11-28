@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY --from=ui-builder /build/app/static_dist ./app/static_dist
+COPY --from=ui-builder /build/frontend/src/assets/noir/game-screen.jpeg ./frontend/src/assets/noir/game-screen.jpeg
 
 RUN useradd --create-home --shell /bin/bash appuser && chown -R appuser:appuser /app
 USER appuser

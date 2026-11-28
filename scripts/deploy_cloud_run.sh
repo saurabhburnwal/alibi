@@ -37,7 +37,10 @@ gcloud run deploy "$SERVICE_NAME" \
   --source "$REPO_DIR" \
   --project "$GOOGLE_CLOUD_PROJECT" \
   --region "$REGION" \
+  --memory 1Gi \
+  --timeout 300 \
   --allow-unauthenticated \
+  --quiet \
   --set-env-vars "$ENV_VARS"
 
 echo "Deployment complete. Ensure the Cloud Run runtime service account has roles/datastore.user for Firestore."
